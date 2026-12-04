@@ -6,6 +6,7 @@ import { demux, type DemuxedFile } from './mp4';
 import { buildExifTiff, embedExifIntoJpeg } from './exif';
 import { buildHeic, encodeHevcFrame } from './heic';
 import { transcodeAudioToAac } from './audio';
+import { t } from '../i18n';
 import { buildLivePhotoMovie, type EncodedAudioPacket, type EncodedVideoSample } from './mov';
 
 export type Shape = 'original' | '9:16' | '1:1';
@@ -101,14 +102,14 @@ async function waitFor(predicate: () => boolean, signal?: AbortSignal) {
     typeof document !== 'undefined' && document.visibilityState === 'hidden';
   let waited = 0;
   while (!predicate()) {
-    if (signal?.aborted) throw new Error('已取消');
+    if (signal?.aborted) throw new Error(t('errCancelled'));
     await sleep(8);
     if (!pageHidden()) waited += 8;
     if (waited > 120_000) {
       throw new Error(
         pageHidden()
-          ? '处理超时：这个标签页在后台被系统暂停了，切回前台再试一次'
-          : '处理超时，换更短的片段或更小的视频试试',
+          ? t('errTimeoutHidden')
+          : t('errTimeout'),
       );
     }
   }
@@ -181,10 +182,10 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   const { signal } = opts;
   const state = { error: null as Error | null };
 
-  progress(0.02, '读取视频');
+  progress(0.02, 'noteRead');
   const info: DemuxedFile = await demux(opts.file);
   const video = info.video;
-  if (!video.samples.length) throw new Error('这个视频的样本表读不出来，换一个文件试试');
+  if (!video.samples.length) throw new Error(t('errNoSamples'));
 
   const shown = displaySize(video.width, video.height, video.rotation);
   const out = targetSize(shown.width, shown.height, opts.shape, VIDEO_MAX);
@@ -212,7 +213,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   while (decodeFrom > 0 && !video.samples[decodeFrom].isKey) decodeFrom--;
 
   const clipSamples = video.samples.slice(decodeFrom, lastVisible + 1);
-  if (!clipSamples.length) throw new Error('这段视频没有可用的帧');
+  if (!clipSamples.length) throw new Error(t('errNoFrames'));
 
   /* ---- 画布 ---- */
   const upright = new OffscreenCanvas(shown.width, shown.height);
@@ -375,7 +376,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
         vf.close();
         framesOut += 1;
         if (totalToEncode > 0) {
-          progress(0.08 + 0.78 * Math.min(1, framesOut / totalToEncode), '编码画面');
+          progress(0.08 + 0.78 * Math.min(1, framesOut / totalToEncode), 'noteEncode');
         }
       } catch (e: any) {
         state.error = e instanceof Error ? e : new Error(String(e));
@@ -397,7 +398,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
       codedHeight: video.height,
     });
   } catch (e) {
-    throw new Error(`这个视频的编码格式（${video.codec}）浏览器解不了，先转成 H.264 MP4 试试`);
+    throw new Error(t('errDecodeUnsupported', { codec: video.codec }));
   }
 
   const closeQuietly = (c: { state: string; close(): void } | null) => {
@@ -414,9 +415,9 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
     let fed = 0;
     for (const s of clipSamples) {
       if (state.error) throw state.error;
-      if (signal?.aborted) throw new Error('已取消');
+      if (signal?.aborted) throw new Error(t('errCancelled'));
       if ((decoder as { state?: string }).state === 'closed') {
-        throw new Error(`解码器初始化失败（${video.codec}），这个格式浏览器可能不支持`);
+        throw new Error(t('errDecoderInit', { codec: video.codec }));
       }
       await waitFor(() => decoder.decodeQueueSize < 8, signal);
       decoder.decode(
@@ -429,7 +430,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
       );
       // 解码阶段也要给进度，4K 长片段光解码就有一两秒
       if (++fed % 8 === 0) {
-        progress(0.02 + 0.06 * Math.min(1, fed / clipSamples.length), '解码画面');
+        progress(0.02 + 0.06 * Math.min(1, fed / clipSamples.length), 'noteDecode');
       }
     }
     await decoder.flush();
@@ -484,7 +485,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
     }
   }
 
-  if (!videoSamples.length) throw new Error('没有可写入的画面，换一个视频试试');
+  if (!videoSamples.length) throw new Error(t('errNoWritableFrames'));
   const totalTicks = videoSamples.reduce((a, b) => a + b.duration, 0);
   if (videoEdit) videoEdit.duration = Math.max(1, totalTicks - videoEdit.mediaTime);
 
@@ -520,13 +521,13 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
       }
     } else if (audio.codec === 'opus' || audio.codec === 'vorbis') {
       // WebM 常见：解成 PCM 再编 AAC，否则 iOS 不认这个音轨
-      progress(0.88, '转换声音');
+      progress(0.88, 'noteAudio');
       audioPayload = (await transcodeAudioToAac(info.data, audio, startUs, endUs)) ?? undefined;
     }
   }
 
   /* ---- 照片 ---- */
-  progress(0.9, '生成照片');
+  progress(0.9, 'notePhoto');
   const identifier = crypto.randomUUID().toUpperCase();
   const createdAt = new Date();
 
@@ -559,7 +560,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   }
 
   /* ---- 封装 ---- */
-  progress(0.95, '封装实况照片');
+  progress(0.95, 'notePackage');
   const description = passthrough
     ? video.description
     : avcDescription ?? (await getAvcDescription(config!));
@@ -579,7 +580,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
     videoEdit,
   });
 
-  progress(1, '完成');
+  progress(1, 'noteDone');
   return {
     photo,
     thumb,
@@ -663,7 +664,7 @@ async function pickVideoConfig(
       /* 试下一个 */
     }
   }
-  throw new Error('这个浏览器没法编码视频，换新版 Chrome / Edge / Safari 试试');
+  throw new Error(t('errNoEncoder'));
 }
 
 /** 兜底：单独跑一次极小规模的编码取 avcC */
@@ -687,7 +688,7 @@ async function getAvcDescription(config: VideoEncoderConfig) {
   await enc.flush();
   enc.close();
   if (description) return description;
-  throw new Error('拿不到视频编码参数');
+  throw new Error(t('errNoCodecConfig'));
 }
 
 interface VideoEncoderMetadata {

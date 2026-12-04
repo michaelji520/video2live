@@ -134,6 +134,41 @@ body {
   backdrop-filter: blur(8px);
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 右上角语言切换：和 pill 一个体量，但不抢注意力 */
+.lang-btn {
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: color 0.16s ease, border-color 0.16s ease;
+  min-width: 44px;
+}
+.lang-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    padding: 20px 18px 0;
+  }
+  .pill {
+    display: none;
+  }
+}
+
 /* ---------- 头图 ---------- */
 
 main {

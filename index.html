@@ -32,13 +32,24 @@
         </span>
         <span class="brand-text">Live Photo Studio</span>
       </div>
-      <span class="pill">本地处理 · 不上传</span>
+      <div class="topbar-right">
+        <span class="pill" data-i18n="pill">本地处理 · 不上传</span>
+        <button
+          type="button"
+          class="lang-btn"
+          id="langBtn"
+          data-i18n="langBtn"
+          data-i18n-attr="title:langBtnTitle"
+        >
+          EN
+        </button>
+      </div>
     </header>
 
     <main>
       <section class="hero">
-        <h1>把视频变成<em>实况照片</em></h1>
-        <p>
+        <h1 data-i18n-html="heroTitle">把视频变成<em>实况照片</em></h1>
+        <p data-i18n="heroDesc">
           选一段视频，挑一帧当封面，生成一张在 iPhone 上按住就会动的实况照片。
           画面和声音都保留，直接存进「照片」。
         </p>
@@ -54,9 +65,9 @@
                 <path d="M6 30l9-8 7 6 6-5 14 11" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
                 <circle cx="32" cy="19" r="3" fill="currentColor" />
               </svg>
-              <strong>把视频拖进来</strong>
-              <span>MP4、MOV、WebM，文件不会离开这台设备</span>
-              <button type="button" class="btn btn-primary" id="pickBtn">选择视频</button>
+              <strong data-i18n="dzStrong">把视频拖进来</strong>
+              <span data-i18n="dzDesc">MP4、MOV、WebM，文件不会离开这台设备</span>
+              <button type="button" class="btn btn-primary" id="pickBtn" data-i18n="dzBtn">选择视频</button>
               <input type="file" id="fileInput" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" hidden />
             </div>
           </div>
@@ -70,7 +81,7 @@
               </div>
             </div>
 
-            <div class="strip" id="strip" aria-label="片段选择">
+            <div class="strip" id="strip" aria-label="片段选择" data-i18n-attr="aria-label:stripAria">
               <div class="strip-frames" id="stripFrames"></div>
               <div class="strip-shade shade-left" id="shadeLeft"></div>
               <div class="strip-shade shade-right" id="shadeRight"></div>
@@ -82,7 +93,7 @@
             </div>
 
             <div class="stage-foot">
-              <button type="button" class="btn btn-ghost" id="changeBtn">换一个视频</button>
+              <button type="button" class="btn btn-ghost" id="changeBtn" data-i18n="changeVideo">换一个视频</button>
               <span class="meta" id="videoMeta"></span>
             </div>
           </div>
@@ -92,82 +103,82 @@
         <aside class="card panel">
           <div class="panel-block">
             <div class="block-head">
-              <h2>片段</h2>
+              <h2 data-i18n="sectionClip">片段</h2>
               <span class="hint" id="clipHint">最长 5 秒</span>
             </div>
 
             <label class="field">
-              <span class="field-label">开始于 <b id="startValue">0.0 s</b></span>
+              <span class="field-label"><span data-i18n="labelStart">开始于</span> <b id="startValue">0.0 s</b></span>
               <input type="range" id="startRange" min="0" max="10" step="0.01" value="0" disabled />
             </label>
 
             <label class="field">
-              <span class="field-label">长度 <b id="lengthValue">3.0 s</b></span>
+              <span class="field-label"><span data-i18n="labelLength">长度</span> <b id="lengthValue">3.0 s</b></span>
               <input type="range" id="lengthRange" min="0.5" max="5" step="0.1" value="3" disabled />
             </label>
 
             <label class="field">
-              <span class="field-label">封面帧 <b id="photoValue">0.0 s</b></span>
+              <span class="field-label"><span data-i18n="labelPhoto">封面帧</span> <b id="photoValue">0.0 s</b></span>
               <input type="range" id="photoRange" min="0" max="3" step="0.01" value="0" disabled />
             </label>
           </div>
 
           <div class="panel-block">
             <div class="block-head">
-              <h2>外形</h2>
+              <h2 data-i18n="sectionShape">外形</h2>
             </div>
             <div class="chips" id="shapeChips" role="radiogroup">
-              <button type="button" role="radio" data-shape="original" aria-checked="true" class="chip on">
+              <button type="button" role="radio" data-shape="original" aria-checked="true" class="chip on" data-i18n="shapeOriginal">
                 原尺寸
               </button>
-              <button type="button" role="radio" data-shape="9:16" aria-checked="false" class="chip">
+              <button type="button" role="radio" data-shape="9:16" aria-checked="false" class="chip" data-i18n="shape916">
                 9:16 壁纸
               </button>
-              <button type="button" role="radio" data-shape="1:1" aria-checked="false" class="chip">
+              <button type="button" role="radio" data-shape="1:1" aria-checked="false" class="chip" data-i18n="shape11">
                 1:1 方形
               </button>
             </div>
             <p class="hint" id="shapeHint">保持视频原本的比例。做锁屏壁纸就选 9:16。</p>
 
             <div class="fill-row" id="fillRow" hidden>
-              <span class="field-label">画面填充</span>
+              <span class="field-label" data-i18n="labelFill">画面填充</span>
               <div class="chips small" id="fillChips" role="radiogroup">
-                <button type="button" role="radio" data-fill="crop" aria-checked="true" class="chip on">裁剪</button>
-                <button type="button" role="radio" data-fill="blur" aria-checked="false" class="chip">模糊</button>
-                <button type="button" role="radio" data-fill="bars" aria-checked="false" class="chip">黑边</button>
+                <button type="button" role="radio" data-fill="crop" aria-checked="true" class="chip on" data-i18n="fillCrop">裁剪</button>
+                <button type="button" role="radio" data-fill="blur" aria-checked="false" class="chip" data-i18n="fillBlur">模糊</button>
+                <button type="button" role="radio" data-fill="bars" aria-checked="false" class="chip" data-i18n="fillBars">黑边</button>
               </div>
-              <p class="hint" id="fillHint">拖动下方预览可以直接调整取景位置。</p>
+              <p class="hint" id="fillHint" data-i18n="fillHint">拖动下方预览可以直接调整取景位置。</p>
             </div>
           </div>
 
           <div class="panel-block actions">
-            <button type="button" class="btn btn-primary btn-lg" id="makeBtn" disabled>
+            <button type="button" class="btn btn-primary btn-lg" id="makeBtn" disabled data-i18n="makeBtn">
               生成实况照片
             </button>
             <div class="progress" id="progress" hidden>
               <div class="progress-bar"><i id="progressBar"></i></div>
-              <span class="progress-text" id="progressText">准备中…</span>
-              <button type="button" class="btn btn-ghost btn-sm" id="cancelBtn">取消</button>
+              <span class="progress-text" id="progressText" data-i18n="progressDefault">准备中…</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="cancelBtn" data-i18n="cancelBtn">取消</button>
             </div>
             <p class="error" id="errorText" hidden></p>
           </div>
 
           <div class="panel-block result" id="result" hidden>
             <div class="block-head">
-              <h2>完成</h2>
+              <h2 data-i18n="sectionDone">完成</h2>
               <span class="hint" id="resultMeta"></span>
             </div>
             <div class="result-body">
-              <img id="resultThumb" alt="实况照片封面" />
+              <img id="resultThumb" alt="实况照片封面" data-i18n-attr="alt:resultAlt" />
               <div class="result-info">
                 <strong id="resultTitle">live_photo.pvt.zip</strong>
-                <span>照片 + 视频，已配对好标识</span>
+                <span data-i18n="resultSub">照片 + 视频，已配对好标识</span>
               </div>
             </div>
-            <button type="button" class="btn btn-primary" id="downloadZip">下载 .pvt.zip</button>
+            <button type="button" class="btn btn-primary" id="downloadZip" data-i18n="downloadZip">下载 .pvt.zip</button>
             <div class="sub-downloads">
-              <button type="button" class="btn btn-ghost" id="downloadPhoto">只要照片 (JPG)</button>
-              <button type="button" class="btn btn-ghost" id="downloadMovie">只要视频 (MOV)</button>
+              <button type="button" class="btn btn-ghost" id="downloadPhoto">只要照片 (HEIC)</button>
+              <button type="button" class="btn btn-ghost" id="downloadMovie" data-i18n="downloadMovie">只要视频 (MOV)</button>
             </div>
           </div>
         </aside>
@@ -175,39 +186,39 @@
 
       <section class="help">
         <details open>
-          <summary>怎么放到 iPhone 上</summary>
+          <summary data-i18n="helpInstallTitle">怎么放到 iPhone 上</summary>
           <ol>
-            <li>点「下载 .pvt.zip」，文件会进到「文件」App 的「下载」里。</li>
-            <li>在「文件」里点一下这个 zip，它会解压出一个 <code>.pvt</code> 文件。</li>
-            <li>点开它，点顶部文件名旁边的「存储到照片」，就会作为实况照片进相册。</li>
-            <li>做锁屏：设置 › 墙纸 › 添加新墙纸 › 照片，选它，打开左下角的实况按钮。</li>
+            <li data-i18n-html="helpInstall1">点「下载 .pvt.zip」，文件会进到「文件」App 的「下载」里。</li>
+            <li data-i18n-html="helpInstall2">在「文件」里点一下这个 zip，它会解压出一个 <code>.pvt</code> 文件。</li>
+            <li data-i18n-html="helpInstall3">点开它，点顶部文件名旁边的「存储到照片」，就会作为实况照片进相册。</li>
+            <li data-i18n-html="helpInstall4">做锁屏：设置 › 墙纸 › 添加新墙纸 › 照片，选它，打开左下角的实况按钮。</li>
           </ol>
-          <p class="hint">
+          <p class="hint" data-i18n-html="helpMac">
             Mac 上更简单：解压后把整个 <code>.pvt</code> 拖进「照片」，iCloud 会同步到 iPhone。
           </p>
         </details>
         <details>
-          <summary>为什么是两张文件</summary>
-          <p>
+          <summary data-i18n="helpWhyTitle">为什么是两张文件</summary>
+          <p data-i18n-html="helpWhy1">
             实况照片本质上是一张照片 + 一段约 3 秒的视频，两者带着同一个内容标识：
             照片写在 EXIF 的 Apple MakerNote 里，视频写在
             <code>com.apple.quicktime.content.identifier</code> 里。标识一致，「照片」才会把它们当成一张。
           </p>
-          <p>
+          <p data-i18n-html="helpWhy2">
             视频里还多一条 9 字节的元数据轨（<code>mebx</code>），用 edit list 标记照片对应的是第几秒，
             这样长按时的定格画面和封面帧能对得上。
           </p>
         </details>
         <details>
-          <summary>画质与兼容性</summary>
-          <p>
+          <summary data-i18n="helpQualityTitle">画质与兼容性</summary>
+          <p data-i18n-html="helpQuality1">
             当输出尺寸和源画面一致时（选「原尺寸」，或竖屏源选 9:16 这类比例本来就对的），
             只要源是 H.264 / HEVC，画面就<strong>直接搬进新容器，一帧都不重编码</strong>，
             码流与源文件逐字节相同，4K 进 4K 出，帧率和旋转也原样保留。
             真正需要裁切（横屏裁 9:16、任何裁 1:1）、或源是 VP9 / AV1 时，才会以 HEVC 重编，
-            码率按 0.5 bit/像素/帧 给足，属视觉无损。
+            码率按源码率换算，属视觉无损。
           </p>
-          <p>
+          <p data-i18n-html="helpQuality2">
             照片是 HEIC（HEVC 帧内编码），最长边不超过 4032，写入完整的 Apple 元数据。
             声音原样搬运、不重新压缩；WebM 的 Opus 声音会转成 AAC，否则 iOS 不认。
             需要 Chrome / Edge 94+ 或 Safari 16.4+ 的 WebCodecs 支持。

@@ -1,6 +1,9 @@
 import './style.css';
 import { buildLivePhoto, paint, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
 import { buildPvtZip } from './lib/zip';
+import { initI18n, onLangChange, t, toggleLang, type TKey } from './i18n';
+
+initI18n();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -35,6 +38,8 @@ const els = {
   shapeHint: $('shapeHint'),
 
   makeBtn: $<HTMLButtonElement>('makeBtn'),
+  langBtn: $<HTMLButtonElement>('langBtn'),
+  clipHint: $('clipHint'),
   cancelBtn: $<HTMLButtonElement>('cancelBtn'),
   progress: $('progress'),
   progressBar: $('progressBar'),
@@ -77,7 +82,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 async function loadFile(file: File) {
   if (!/\.(mp4|mov|m4v|webm)$/i.test(file.name) && !/mp4|quicktime|webm/i.test(file.type)) {
-    showError('请选择 MP4、MOV 或 WebM 视频文件');
+    showError(t('errFileType'));
     return;
   }
   hideError();
@@ -94,19 +99,19 @@ async function loadFile(file: File) {
 
   const ready = await waitVideoReady();
   if (!ready) {
-    showError('浏览器打不开这个视频（可能是 HEVC 编码），生成可能会失败');
+    showError(t('errCantOpen'));
   }
   state.duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
   if (!state.duration) {
-    showError('读不出视频时长，换一个文件试试');
+    showError(t('errNoDuration'));
     return;
   }
   if (state.duration < 0.6) {
-    showError('视频太短了，实况照片至少要 0.6 秒的画面');
+    showError(t('errTooShort'));
     return;
   }
   if (file.size > 600 * 1024 * 1024) {
-    showError('这个视频超过 600MB，浏览器里处理会非常慢，先剪短再试');
+    showError(t('errTooLarge'));
     return;
   }
 
@@ -120,9 +125,7 @@ async function loadFile(file: File) {
   startFrameLoop();
   buildStrip();
   els.makeBtn.disabled = false;
-  els.videoMeta.textContent = `${els.video.videoWidth}×${els.video.videoHeight} · ${fmt(
-    state.duration,
-  )}`;
+  refreshVideoMeta();
 }
 
 function waitVideoReady() {
@@ -163,7 +166,6 @@ function setupRanges() {
   els.photoRange.value = String(state.photoOffset);
   els.photoRange.disabled = false;
 
-  $('clipHint').textContent = state.duration < MAX_LENGTH ? `视频只有 ${fmt(state.duration)}` : '最长 5 秒';
 }
 
 /* ---------------- 实时预览（外形裁剪 / 拖动取景） ---------------- */
@@ -520,10 +522,45 @@ function syncUI() {
   els.fillRow.hidden = !shaped;
   drawPreview();
   if (shaped) startFrameLoop();
-  els.shapeHint.textContent = shaped
-    ? '裁成手机屏幕的比例，适合做锁屏壁纸。'
-    : '保持视频原本的比例。做锁屏壁纸就选 9:16。';
+  els.shapeHint.textContent = shaped ? t('shapeHintShaped') : t('shapeHintOriginal');
+  els.clipHint.textContent =
+    state.duration < MAX_LENGTH ? t('clipHintShort', { dur: fmt(state.duration) }) : t('clipHintMax');
 }
+
+function refreshVideoMeta() {
+  if (!state.duration) return;
+  els.videoMeta.textContent = t('videoMeta', {
+    w: els.video.videoWidth,
+    h: els.video.videoHeight,
+    dur: fmt(state.duration),
+  });
+}
+
+/* ---------------- 语言切换 ---------------- */
+
+els.langBtn.addEventListener('click', () => toggleLang());
+
+onLangChange(() => {
+  // 静态文案由 applyStatic 刷完，这里补代码里拼的那些
+  els.makeBtn.textContent = state.busy ? t('makeBtnBusy') : t('makeBtn');
+  if (state.duration) {
+    refreshVideoMeta();
+    if (!els.stageBody.hidden) syncUI();
+  }
+  if (state.busy) {
+    els.progressText.textContent = els.cancelBtn.disabled ? t('canceling') : lastProgress.note ? t(lastProgress.note) : t('progressDefault');
+  } else if (state.result && !els.result.hidden) {
+    els.progressText.textContent = t('progressReady');
+    renderResultMeta(state.result);
+    els.downloadPhoto.textContent = t('downloadPhoto', { ext: state.result.photoExt });
+    els.downloadZip.textContent = t('downloadZip');
+    els.downloadMovie.textContent = t('downloadMovie');
+  }
+  if (!els.errorText.hidden) {
+    // 错误信息是旧语言拼的，直接收起，避免中英混排
+    els.errorText.hidden = true;
+  }
+});
 
 /* ---------------- 生成 ---------------- */
 
@@ -536,17 +573,20 @@ function hideError() {
   els.errorText.hidden = true;
 }
 
-function setProgress(p: number, note?: string) {
+let lastProgress = { p: 0, note: null as TKey | null };
+
+function setProgress(p: number, note?: TKey) {
+  lastProgress = { p, note: note ?? lastProgress.note };
   els.progress.hidden = false;
   els.progressBar.style.width = `${Math.round(p * 100)}%`;
-  els.progressText.textContent = note ?? '处理中…';
+  els.progressText.textContent = note ? t(note) : t('progressDefault');
 }
 
 els.cancelBtn.addEventListener('click', () => {
   if (!state.busy || !state.controller) return;
   state.controller.abort();
   els.cancelBtn.disabled = true;
-  els.progressText.textContent = '正在取消…';
+  els.progressText.textContent = t('canceling');
 });
 
 els.makeBtn.addEventListener('click', async () => {
@@ -555,10 +595,10 @@ els.makeBtn.addEventListener('click', async () => {
   hideError();
   els.makeBtn.disabled = true;
   els.result.hidden = true;
-  els.makeBtn.textContent = '处理中…';
+  els.makeBtn.textContent = t('makeBtnBusy');
   els.cancelBtn.disabled = false;
   els.cancelBtn.hidden = false;
-  setProgress(0, '准备中…');
+  setProgress(0);
 
   try {
     state.controller = new AbortController();
@@ -572,7 +612,7 @@ els.makeBtn.addEventListener('click', async () => {
       offsetX: state.offsetX,
       offsetY: state.offsetY,
       signal: state.controller.signal,
-      onProgress: (p, note) => setProgress(p, note),
+      onProgress: (p, note) => setProgress(p, note as TKey),
     });
 
     state.result = result;
@@ -581,40 +621,46 @@ els.makeBtn.addEventListener('click', async () => {
       .slice(0, 40);
     state.stem = `${base}_${result.identifier.slice(0, 8)}`;
 
-    setProgress(1, '打包中…');
+    setProgress(0.98, 'notePacking');
     state.zip = await buildPvtZip(state.stem, result.photo, result.movie, result.photoExt);
 
     els.result.hidden = false;
     if (els.resultThumb.src.startsWith('blob:')) URL.revokeObjectURL(els.resultThumb.src);
     els.resultThumb.src = URL.createObjectURL(result.thumb);
     els.resultTitle.textContent = `${state.stem}.pvt.zip`;
-    const rate =
-      result.bitrate >= 1_000_000
-        ? `${(result.bitrate / 1_000_000).toFixed(1)} Mbps`
-        : `${Math.round(result.bitrate / 1000)} kbps`;
-    els.resultMeta.textContent = [
-      `${result.width}×${result.height}`,
-      `${result.frameRate}fps`,
-      `${result.frames} 帧`,
-      result.hasSound ? '带声音' : '无声音',
-      result.lossless ? `无损直通 ${rate}` : `已重编码 ${rate}`,
-    ].join(' · ');
-    els.progressText.textContent = '好了，可以下载了';
+    renderResultMeta(result);
+    els.progressText.textContent = t('progressReady');
     els.cancelBtn.hidden = true;
-    els.downloadPhoto.textContent = `只要照片 (${result.photoExt})`;
+    els.downloadPhoto.textContent = t('downloadPhoto', { ext: result.photoExt });
+    els.downloadZip.textContent = t('downloadZip');
+    els.downloadMovie.textContent = t('downloadMovie');
     els.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (e: any) {
     const msg = e?.message ?? String(e);
-    showError(msg === '已取消' ? '已取消' : `生成失败：${msg}`);
+    showError(msg === t('errCancelled') ? t('errCancelled') : t('progressFailed', { msg }));
     els.progress.hidden = true;
   } finally {
     state.busy = false;
     els.makeBtn.disabled = false;
-    els.makeBtn.textContent = '生成实况照片';
+    els.makeBtn.textContent = t('makeBtn');
     els.cancelBtn.disabled = false;
     state.controller = null;
   }
 });
+
+function renderResultMeta(result: BuildResult) {
+  const rate =
+    result.bitrate >= 1_000_000
+      ? `${(result.bitrate / 1_000_000).toFixed(1)} Mbps`
+      : `${Math.round(result.bitrate / 1000)} kbps`;
+  els.resultMeta.textContent = [
+    t('metaSize', { w: result.width, h: result.height }),
+    `${result.frameRate}fps`,
+    t('metaFrames', { n: result.frames }),
+    result.hasSound ? t('metaSoundOn') : t('metaSoundOff'),
+    result.lossless ? t('metaLossless', { rate }) : t('metaReencoded', { rate }),
+  ].join(' · ');
+}
 
 /* ---------------- 下载 ---------------- */
 
