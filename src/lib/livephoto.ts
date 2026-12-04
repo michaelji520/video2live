@@ -30,6 +30,8 @@ export interface BuildOptions {
 
 export interface BuildResult {
   photo: Blob;
+  /** 界面预览用的 JPEG 缩略图（浏览器显示不了 HEIC，不能直接拿 photo 当缩略图） */
+  thumb: Blob;
   photoExt: 'HEIC' | 'JPG';
   movie: Blob;
   identifier: string;
@@ -533,6 +535,9 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   const pw = photoCanvas ? photoSize.width : out.width;
   const ph = photoCanvas ? photoSize.height : out.height;
 
+  // 缩略图统一用 JPEG：Chrome / 未安装 HEIF 扩展的浏览器渲染不了 HEIC
+  const thumb = await photoCanvasFinal.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+
   let photo: Blob;
   let photoExt: 'HEIC' | 'JPG' = 'HEIC';
   try {
@@ -577,6 +582,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   progress(1, '完成');
   return {
     photo,
+    thumb,
     photoExt,
     movie,
     identifier,

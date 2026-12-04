@@ -483,6 +483,9 @@ function syncUI() {
   const d = state.duration || 1;
   const pct = (t: number) => `${(t / d) * 100}%`;
 
+  // 上限必须每次都跟着时长重算：拖手柄改了时长后，如果 max 还停在旧值，
+  // 这里写进去的 value 会被浏览器直接截断，滑杆显示就和实际状态对不上了
+  els.startRange.max = String(Math.max(0, state.duration - state.length));
   els.startRange.value = String(state.start);
   els.lengthRange.value = String(state.length);
   els.photoRange.max = String(state.length);
@@ -554,6 +557,7 @@ els.makeBtn.addEventListener('click', async () => {
   els.result.hidden = true;
   els.makeBtn.textContent = '处理中…';
   els.cancelBtn.disabled = false;
+  els.cancelBtn.hidden = false;
   setProgress(0, '准备中…');
 
   try {
@@ -582,7 +586,7 @@ els.makeBtn.addEventListener('click', async () => {
 
     els.result.hidden = false;
     if (els.resultThumb.src.startsWith('blob:')) URL.revokeObjectURL(els.resultThumb.src);
-    els.resultThumb.src = URL.createObjectURL(result.photo);
+    els.resultThumb.src = URL.createObjectURL(result.thumb);
     els.resultTitle.textContent = `${state.stem}.pvt.zip`;
     const rate =
       result.bitrate >= 1_000_000
@@ -596,6 +600,8 @@ els.makeBtn.addEventListener('click', async () => {
       result.lossless ? `无损直通 ${rate}` : `已重编码 ${rate}`,
     ].join(' · ');
     els.progressText.textContent = '好了，可以下载了';
+    els.cancelBtn.hidden = true;
+    els.downloadPhoto.textContent = `只要照片 (${result.photoExt})`;
     els.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (e: any) {
     const msg = e?.message ?? String(e);
