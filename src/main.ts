@@ -1,0 +1,661 @@
+import './style.css';
+import { buildLivePhoto, paint, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
+import { buildPvtZip } from './lib/zip';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const els = {
+  dropzone: $('dropzone'),
+  pickBtn: $<HTMLButtonElement>('pickBtn'),
+  fileInput: $<HTMLInputElement>('fileInput'),
+  stageBody: $('stageBody'),
+  video: $<HTMLVideoElement>('video'),
+  clipLabel: $('clipLabel'),
+  strip: $('strip'),
+  stripFrames: $('stripFrames'),
+  shadeLeft: $('shadeLeft'),
+  shadeRight: $('shadeRight'),
+  selection: $('selection'),
+  photoMarker: $('photoMarker'),
+  preview: $('preview'),
+  previewCanvas: $<HTMLCanvasElement>('previewCanvas'),
+  changeBtn: $<HTMLButtonElement>('changeBtn'),
+  videoMeta: $('videoMeta'),
+
+  startRange: $<HTMLInputElement>('startRange'),
+  lengthRange: $<HTMLInputElement>('lengthRange'),
+  photoRange: $<HTMLInputElement>('photoRange'),
+  startValue: $('startValue'),
+  lengthValue: $('lengthValue'),
+  photoValue: $('photoValue'),
+
+  shapeChips: $('shapeChips'),
+  fillRow: $('fillRow'),
+  fillChips: $('fillChips'),
+  shapeHint: $('shapeHint'),
+
+  makeBtn: $<HTMLButtonElement>('makeBtn'),
+  progress: $('progress'),
+  progressBar: $('progressBar'),
+  progressText: $('progressText'),
+  errorText: $('errorText'),
+
+  result: $('result'),
+  resultThumb: $<HTMLImageElement>('resultThumb'),
+  resultTitle: $('resultTitle'),
+  resultMeta: $('resultMeta'),
+  downloadZip: $<HTMLButtonElement>('downloadZip'),
+  downloadPhoto: $<HTMLButtonElement>('downloadPhoto'),
+  downloadMovie: $<HTMLButtonElement>('downloadMovie'),
+};
+
+const MAX_LENGTH = 5;
+
+const state = {
+  file: null as File | null,
+  url: null as string | null,
+  duration: 0,
+  start: 0,
+  length: 3,
+  photoOffset: 0,
+  shape: 'original' as Shape,
+  fill: 'crop' as Fill,
+  offsetX: 0,
+  offsetY: 0,
+  busy: false,
+  result: null as BuildResult | null,
+  zip: null as Blob | null,
+  stem: 'live_photo',
+  controller: null as AbortController | null,
+};
+
+const fmt = (s: number) => `${s.toFixed(1)} s`;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/* ---------------- 加载视频 ---------------- */
+
+async function loadFile(file: File) {
+  if (!/\.(mp4|mov|m4v|webm)$/i.test(file.name) && !/mp4|quicktime|webm/i.test(file.type)) {
+    showError('请选择 MP4、MOV 或 WebM 视频文件');
+    return;
+  }
+  hideError();
+  state.file = file;
+  if (state.url) URL.revokeObjectURL(state.url);
+  state.url = URL.createObjectURL(file);
+  state.result = null;
+  state.zip = null;
+  els.result.hidden = true;
+
+  els.dropzone.hidden = true;
+  els.stageBody.hidden = false;
+  els.video.src = state.url;
+
+  const ready = await waitVideoReady();
+  if (!ready) {
+    showError('浏览器打不开这个视频（可能是 HEVC 编码），生成可能会失败');
+  }
+  state.duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
+  if (!state.duration) {
+    showError('读不出视频时长，换一个文件试试');
+    return;
+  }
+  if (state.duration < 0.6) {
+    showError('视频太短了，实况照片至少要 0.6 秒的画面');
+    return;
+  }
+  if (file.size > 600 * 1024 * 1024) {
+    showError('这个视频超过 600MB，浏览器里处理会非常慢，先剪短再试');
+    return;
+  }
+
+  state.start = 0;
+  state.length = Math.min(3, Math.min(MAX_LENGTH, state.duration));
+  state.photoOffset = 0;
+
+  setupRanges();
+  syncUI();
+  drawPreview();
+  startFrameLoop();
+  buildStrip();
+  els.makeBtn.disabled = false;
+  els.videoMeta.textContent = `${els.video.videoWidth}×${els.video.videoHeight} · ${fmt(
+    state.duration,
+  )}`;
+}
+
+function waitVideoReady() {
+  return new Promise<boolean>((resolve) => {
+    const v = els.video;
+    if (v.readyState >= 1) return resolve(true);
+    const done = (ok: boolean) => {
+      v.removeEventListener('loadedmetadata', onOk);
+      v.removeEventListener('error', onErr);
+      resolve(ok);
+    };
+    const onOk = () => done(true);
+    const onErr = () => done(false);
+    v.addEventListener('loadedmetadata', onOk, { once: true });
+    v.addEventListener('error', onErr, { once: true });
+    setTimeout(() => done(v.readyState >= 1), 8000);
+  });
+}
+
+function setupRanges() {
+  const maxStart = Math.max(0, state.duration - state.length);
+  els.startRange.min = '0';
+  els.startRange.max = String(maxStart);
+  els.startRange.step = '0.01';
+  els.startRange.value = String(state.start);
+  els.startRange.disabled = false;
+
+  const maxLen = Math.min(MAX_LENGTH, state.duration);
+  els.lengthRange.min = String(Math.min(0.5, maxLen));
+  els.lengthRange.max = String(maxLen);
+  els.lengthRange.step = '0.1';
+  els.lengthRange.value = String(state.length);
+  els.lengthRange.disabled = false;
+
+  els.photoRange.min = '0';
+  els.photoRange.max = String(state.length);
+  els.photoRange.step = '0.01';
+  els.photoRange.value = String(state.photoOffset);
+  els.photoRange.disabled = false;
+
+  $('clipHint').textContent = state.duration < MAX_LENGTH ? `视频只有 ${fmt(state.duration)}` : '最长 5 秒';
+}
+
+/* ---------------- 实时预览（外形裁剪 / 拖动取景） ---------------- */
+
+const pctx = els.previewCanvas.getContext('2d', { alpha: false })!;
+let frameLoopOn = false;
+
+// 容器尺寸缓存：每帧都 getBoundingClientRect 会强制同步排版，60fps 下非常卡
+let previewBox = { w: 0, h: 0, dpr: 1 };
+
+function refreshPreviewBox() {
+  const r = els.preview.getBoundingClientRect();
+  previewBox = {
+    w: r.width,
+    h: r.height,
+    dpr: Math.min(2, window.devicePixelRatio || 1),
+  };
+}
+
+function drawPreview() {
+  const shaped = state.shape !== 'original';
+  if (!shaped || !state.duration) {
+    els.previewCanvas.hidden = true;
+    els.video.hidden = false;
+    stopFrameLoop();
+    return;
+  }
+  const vw = els.video.videoWidth;
+  const vh = els.video.videoHeight;
+  if (!vw || !vh) return;
+
+  if (!previewBox.w || !previewBox.h) refreshPreviewBox();
+  if (!previewBox.w || !previewBox.h) return;
+
+  els.previewCanvas.hidden = false;
+  els.video.hidden = true;
+
+  // 预览画布按「显示尺寸 × dpr」开，不按输出分辨率。
+  // 之前固定 1080 宽，4K 视频每帧都要把 4K 缩到 1080 再缩到屏幕，纯浪费。
+  const shape = targetSize(vw, vh, state.shape, 1080);
+  const aspect = shape.width / shape.height;
+  const cssW = Math.min(previewBox.w, previewBox.h * aspect);
+  const cssH = cssW / aspect;
+  const cw = Math.max(2, Math.round(cssW * previewBox.dpr));
+  const ch = Math.max(2, Math.round(cssH * previewBox.dpr));
+
+  if (els.previewCanvas.width !== cw) els.previewCanvas.width = cw;
+  if (els.previewCanvas.height !== ch) els.previewCanvas.height = ch;
+
+  pctx.imageSmoothingQuality = 'medium';
+  paint(pctx, els.video, vw, vh, cw, ch, state.fill, state.offsetX, state.offsetY);
+}
+
+let frameCbId = 0;
+
+function startFrameLoop() {
+  if (frameLoopOn || state.shape === 'original') return;
+  const video = els.video as HTMLVideoElement & {
+    requestVideoFrameCallback?: (cb: () => void) => number;
+    cancelVideoFrameCallback?: (id: number) => void;
+  };
+  if (typeof video.requestVideoFrameCallback !== 'function') return;
+  frameLoopOn = true;
+  const tick = () => {
+    // 切回原尺寸就没必要继续逐帧重绘了
+    if (state.shape === 'original') {
+      frameLoopOn = false;
+      frameCbId = 0;
+      return;
+    }
+    drawPreview();
+    frameCbId = video.requestVideoFrameCallback?.(tick) ?? 0;
+  };
+  frameCbId = video.requestVideoFrameCallback(tick) ?? 0;
+}
+
+function stopFrameLoop() {
+  if (!frameLoopOn) return;
+  frameLoopOn = false;
+  const video = els.video as HTMLVideoElement & { cancelVideoFrameCallback?: (id: number) => void };
+  if (frameCbId) video.cancelVideoFrameCallback?.(frameCbId);
+  frameCbId = 0;
+}
+
+let viewDrag: { x: number; y: number; ox: number; oy: number } | null = null;
+
+els.preview.addEventListener('pointerdown', (e) => {
+  if (state.shape === 'original') return;
+  els.preview.setPointerCapture(e.pointerId);
+  viewDrag = { x: e.clientX, y: e.clientY, ox: state.offsetX, oy: state.offsetY };
+});
+
+els.preview.addEventListener('pointermove', (e) => {
+  if (!viewDrag) return;
+  const rect = els.preview.getBoundingClientRect();
+  state.offsetX = clamp(viewDrag.ox - (e.clientX - viewDrag.x) / (rect.width * 0.45), -1, 1);
+  state.offsetY = clamp(viewDrag.oy - (e.clientY - viewDrag.y) / (rect.height * 0.45), -1, 1);
+  drawPreview();
+});
+
+els.preview.addEventListener('pointerup', () => {
+  viewDrag = null;
+});
+els.preview.addEventListener('pointercancel', () => {
+  viewDrag = null;
+});
+
+/* ---------------- 帧条缩略图 ---------------- */
+
+let stripToken = 0;
+
+/** 给独立的 video 元素 seek，不碰主播放器 */
+function seekVideo(v: HTMLVideoElement, t: number, duration: number) {
+  return new Promise<void>((resolve) => {
+    const target = clamp(t, 0, Math.max(0, duration - 0.02));
+    if (Math.abs(v.currentTime - target) < 0.004) return resolve();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      v.removeEventListener('seeked', finish);
+      resolve();
+    };
+    v.addEventListener('seeked', finish);
+    v.currentTime = target;
+    // 4K 上 seek 偶尔不回调，兜一下底，别把整个流程卡死
+    setTimeout(finish, 1200);
+  });
+}
+
+async function buildStrip() {
+  const token = ++stripToken;
+  const count = 10;
+
+  els.stripFrames.innerHTML = '';
+  const imgs: HTMLImageElement[] = [];
+  for (let i = 0; i < count; i++) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.className = 'strip-loading';
+    els.stripFrames.appendChild(img);
+    imgs.push(img);
+  }
+
+  if (!state.url) return;
+
+  // 关键：用第二个 video 抓帧。
+  // 之前是在主播放器上连做 12 次 seek，画面会一格一格地跳，而且 4K 每次 seek 都要几百毫秒。
+  const grab = document.createElement('video');
+  grab.muted = true;
+  grab.playsInline = true;
+  grab.preload = 'auto';
+  grab.src = state.url;
+
+  const cleanup = () => {
+    grab.removeAttribute('src');
+    grab.load();
+  };
+
+  const ready = await new Promise<boolean>((resolve) => {
+    grab.addEventListener('loadeddata', () => resolve(true), { once: true });
+    grab.addEventListener('error', () => resolve(false), { once: true });
+    setTimeout(() => resolve(false), 5000);
+  });
+  if (!ready || token !== stripToken) {
+    cleanup();
+    return;
+  }
+
+  const duration = Number.isFinite(grab.duration) && grab.duration > 0 ? grab.duration : state.duration;
+  const canvas = document.createElement('canvas');
+  const cw = 160;
+  const ch = Math.round((cw * (grab.videoHeight || 9)) / (grab.videoWidth || 16));
+  canvas.width = cw;
+  canvas.height = ch || 90;
+  const ctx = canvas.getContext('2d');
+
+  for (let i = 0; i < count; i++) {
+    if (token !== stripToken) break;
+    const t = ((i + 0.5) / count) * duration * 0.999;
+    await seekVideo(grab, t, duration);
+    if (token !== stripToken) break;
+    if (!ctx) continue;
+    const sw = grab.videoWidth;
+    const sh = grab.videoHeight;
+    if (!sw || !sh) continue;
+    const scale = Math.max(canvas.width / sw, canvas.height / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.drawImage(grab, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    imgs[i].src = canvas.toDataURL('image/jpeg', 0.55);
+    imgs[i].classList.remove('strip-loading');
+  }
+
+  cleanup();
+}
+
+function seekTo(t: number) {
+  return new Promise<void>((resolve) => {
+    const v = els.video;
+    const target = clamp(t, 0, Math.max(0, state.duration - 0.02));
+    if (Math.abs(v.currentTime - target) < 0.005) return resolve();
+    const onSeeked = () => resolve();
+    v.addEventListener('seeked', onSeeked, { once: true });
+    v.currentTime = target;
+    setTimeout(() => {
+      v.removeEventListener('seeked', onSeeked);
+      resolve();
+    }, 1500);
+  });
+}
+
+/* ---------------- 选区交互 ---------------- */
+
+let drag: { mode: 'l' | 'r' | 'move' | 'click'; startX: number; startVal: number } | null = null;
+
+const timeAt = (clientX: number) => {
+  const rect = els.strip.getBoundingClientRect();
+  return clamp(((clientX - rect.left) / rect.width) * state.duration, 0, state.duration);
+};
+
+els.strip.addEventListener('pointerdown', (e) => {
+  if (!state.duration) return;
+  const target = e.target as HTMLElement;
+  const handle = target.dataset.handle;
+  const t = timeAt(e.clientX);
+  els.strip.setPointerCapture(e.pointerId);
+
+  if (handle === 'l' || handle === 'r') {
+    drag = { mode: handle, startX: e.clientX, startVal: handle === 'l' ? state.start : state.length };
+    return;
+  }
+  if (t >= state.start && t <= state.start + state.length) {
+    // 点在选区里：设封面帧，同时允许平移
+    state.photoOffset = clamp(t - state.start, 0, state.length);
+    syncUI();
+    drag = { mode: 'move', startX: e.clientX, startVal: state.start };
+  } else {
+    state.start = clamp(t - state.length / 2, 0, Math.max(0, state.duration - state.length));
+    state.photoOffset = clamp(state.photoOffset, 0, state.length);
+    syncUI();
+    drag = { mode: 'move', startX: e.clientX, startVal: state.start };
+  }
+});
+
+els.strip.addEventListener('pointermove', (e) => {
+  if (!drag || !state.duration) return;
+  const rect = els.strip.getBoundingClientRect();
+  const dt = ((e.clientX - drag.startX) / rect.width) * state.duration;
+
+  if (drag.mode === 'l') {
+    const right = state.start + state.length;
+    const ns = clamp(drag.startVal + dt, 0, right - 0.5);
+    state.start = ns;
+    state.length = clamp(right - ns, 0.5, MAX_LENGTH);
+  } else if (drag.mode === 'r') {
+    state.length = clamp(drag.startVal + dt, 0.5, Math.min(MAX_LENGTH, state.duration - state.start));
+  } else {
+    state.start = clamp(drag.startVal + dt, 0, Math.max(0, state.duration - state.length));
+  }
+  state.photoOffset = clamp(state.photoOffset, 0, state.length);
+  syncUI();
+});
+
+els.strip.addEventListener('pointerup', () => {
+  if (drag) {
+    drag = null;
+    seekTo(state.start + state.photoOffset);
+  }
+});
+els.strip.addEventListener('pointercancel', () => {
+  drag = null;
+});
+
+/* ---------------- 参数面板 ---------------- */
+
+els.shapeChips.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('.chip') as HTMLElement | null;
+  if (!btn) return;
+  state.shape = btn.dataset.shape as Shape;
+  syncUI();
+});
+
+els.fillChips.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('.chip') as HTMLElement | null;
+  if (!btn) return;
+  state.fill = btn.dataset.fill as Fill;
+  syncUI();
+});
+
+els.startRange.addEventListener('input', () => {
+  state.start = Number(els.startRange.value);
+  state.length = Math.min(state.length, state.duration - state.start);
+  state.photoOffset = clamp(state.photoOffset, 0, state.length);
+  syncUI();
+  seekTo(state.start + state.photoOffset);
+});
+
+els.lengthRange.addEventListener('input', () => {
+  state.length = Number(els.lengthRange.value);
+  // 长度一变，起始位置的上限跟着变，否则滑杆永远停在 0，选不了中间片段
+  els.startRange.max = String(Math.max(0, state.duration - state.length));
+  if (state.start + state.length > state.duration) {
+    state.start = Math.max(0, state.duration - state.length);
+  }
+  state.photoOffset = clamp(state.photoOffset, 0, state.length);
+  syncUI();
+});
+
+els.photoRange.addEventListener('input', () => {
+  state.photoOffset = Number(els.photoRange.value);
+  syncUI();
+  seekTo(state.start + state.photoOffset);
+});
+
+function syncUI() {
+  const d = state.duration || 1;
+  const pct = (t: number) => `${(t / d) * 100}%`;
+
+  els.startRange.value = String(state.start);
+  els.lengthRange.value = String(state.length);
+  els.photoRange.max = String(state.length);
+  els.photoRange.value = String(state.photoOffset);
+
+  els.startValue.textContent = fmt(state.start);
+  els.lengthValue.textContent = fmt(state.length);
+  els.photoValue.textContent = fmt(state.photoOffset);
+
+  els.selection.style.left = pct(state.start);
+  els.selection.style.width = pct(state.length);
+  els.shadeLeft.style.left = '0';
+  els.shadeLeft.style.width = pct(state.start);
+  els.shadeRight.style.left = pct(state.start + state.length);
+  els.shadeRight.style.width = pct(Math.max(0, d - state.start - state.length));
+
+  els.photoMarker.style.left = pct(clamp(state.photoOffset / Math.max(state.length, 0.001), 0, 1) * state.length + state.start);
+  els.clipLabel.textContent = `${state.start.toFixed(1)}s – ${(state.start + state.length).toFixed(1)}s`;
+
+  els.shapeChips.querySelectorAll<HTMLElement>('.chip').forEach((c) => {
+    const on = c.dataset.shape === state.shape;
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-checked', String(on));
+  });
+  els.fillChips.querySelectorAll<HTMLElement>('.chip').forEach((c) => {
+    const on = c.dataset.fill === state.fill;
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-checked', String(on));
+  });
+
+  const shaped = state.shape !== 'original';
+  els.fillRow.hidden = !shaped;
+  drawPreview();
+  if (shaped) startFrameLoop();
+  els.shapeHint.textContent = shaped
+    ? '裁成手机屏幕的比例，适合做锁屏壁纸。'
+    : '保持视频原本的比例。做锁屏壁纸就选 9:16。';
+}
+
+/* ---------------- 生成 ---------------- */
+
+function showError(msg: string) {
+  els.errorText.textContent = msg;
+  els.errorText.hidden = false;
+}
+
+function hideError() {
+  els.errorText.hidden = true;
+}
+
+function setProgress(p: number, note?: string) {
+  els.progress.hidden = false;
+  els.progressBar.style.width = `${Math.round(p * 100)}%`;
+  els.progressText.textContent = note ?? '处理中…';
+}
+
+els.makeBtn.addEventListener('click', async () => {
+  if (!state.file || state.busy) return;
+  state.busy = true;
+  hideError();
+  els.makeBtn.disabled = true;
+  els.result.hidden = true;
+  els.makeBtn.textContent = '处理中…';
+  setProgress(0, '准备中…');
+
+  try {
+    state.controller = new AbortController();
+    const result = await buildLivePhoto({
+      file: state.file,
+      start: state.start,
+      length: state.length,
+      photoOffset: state.photoOffset,
+      shape: state.shape,
+      fill: state.fill,
+      offsetX: state.offsetX,
+      offsetY: state.offsetY,
+      signal: state.controller.signal,
+      onProgress: (p, note) => setProgress(p, note),
+    });
+
+    state.result = result;
+    const base = (state.file.name.replace(/\.[^.]+$/, '') || 'live_photo')
+      .replace(/[^\w\u4e00-\u9fa5-]+/g, '_')
+      .slice(0, 40);
+    state.stem = `${base}_${result.identifier.slice(0, 8)}`;
+
+    setProgress(1, '打包中…');
+    state.zip = await buildPvtZip(state.stem, result.photo, result.movie, result.photoExt);
+
+    els.result.hidden = false;
+    if (els.resultThumb.src.startsWith('blob:')) URL.revokeObjectURL(els.resultThumb.src);
+    els.resultThumb.src = URL.createObjectURL(result.photo);
+    els.resultTitle.textContent = `${state.stem}.pvt.zip`;
+    const rate =
+      result.bitrate >= 1_000_000
+        ? `${(result.bitrate / 1_000_000).toFixed(1)} Mbps`
+        : `${Math.round(result.bitrate / 1000)} kbps`;
+    els.resultMeta.textContent = [
+      `${result.width}×${result.height}`,
+      `${result.frameRate}fps`,
+      `${result.frames} 帧`,
+      result.hasSound ? '带声音' : '无声音',
+      result.lossless ? `无损直通 ${rate}` : `已重编码 ${rate}`,
+    ].join(' · ');
+    els.progressText.textContent = '好了，可以下载了';
+    els.result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e: any) {
+    const msg = e?.message ?? String(e);
+    showError(msg === '已取消' ? '已取消' : `生成失败：${msg}`);
+    els.progress.hidden = true;
+  } finally {
+    state.busy = false;
+    els.makeBtn.disabled = false;
+    els.makeBtn.textContent = '生成实况照片';
+    state.controller = null;
+  }
+});
+
+/* ---------------- 下载 ---------------- */
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+els.downloadZip.addEventListener('click', () => {
+  if (state.zip) download(state.zip, `${state.stem}.pvt.zip`);
+});
+els.downloadPhoto.addEventListener('click', () => {
+  if (state.result) download(state.result.photo, `${state.stem}.${state.result.photoExt}`);
+});
+els.downloadMovie.addEventListener('click', () => {
+  if (state.result) download(state.result.movie, `${state.stem}.MOV`);
+});
+
+/* ---------------- 文件选择 ---------------- */
+
+els.pickBtn.addEventListener('click', () => els.fileInput.click());
+els.changeBtn.addEventListener('click', () => els.fileInput.click());
+els.fileInput.addEventListener('change', () => {
+  const f = els.fileInput.files?.[0];
+  if (f) loadFile(f);
+  els.fileInput.value = '';
+});
+
+['dragenter', 'dragover'].forEach((evt) =>
+  els.dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    els.dropzone.classList.add('over');
+  }),
+);
+['dragleave', 'drop'].forEach((evt) =>
+  els.dropzone.addEventListener(evt, (e) => {
+    e.preventDefault();
+    els.dropzone.classList.remove('over');
+  }),
+);
+els.dropzone.addEventListener('drop', (e) => {
+  const f = (e as DragEvent).dataTransfer?.files?.[0];
+  if (f) loadFile(f);
+});
+
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => e.preventDefault());
+
+window.addEventListener('resize', () => {
+  refreshPreviewBox();
+  drawPreview();
+});
+
+syncUI();

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.vite/
+
+# 本地测试素材
+public/*.mp4
+public/*.mov
+public/*.webm
