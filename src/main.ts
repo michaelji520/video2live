@@ -35,6 +35,7 @@ const els = {
   shapeHint: $('shapeHint'),
 
   makeBtn: $<HTMLButtonElement>('makeBtn'),
+  cancelBtn: $<HTMLButtonElement>('cancelBtn'),
   progress: $('progress'),
   progressBar: $('progressBar'),
   progressText: $('progressText'),
@@ -538,6 +539,13 @@ function setProgress(p: number, note?: string) {
   els.progressText.textContent = note ?? '处理中…';
 }
 
+els.cancelBtn.addEventListener('click', () => {
+  if (!state.busy || !state.controller) return;
+  state.controller.abort();
+  els.cancelBtn.disabled = true;
+  els.progressText.textContent = '正在取消…';
+});
+
 els.makeBtn.addEventListener('click', async () => {
   if (!state.file || state.busy) return;
   state.busy = true;
@@ -545,6 +553,7 @@ els.makeBtn.addEventListener('click', async () => {
   els.makeBtn.disabled = true;
   els.result.hidden = true;
   els.makeBtn.textContent = '处理中…';
+  els.cancelBtn.disabled = false;
   setProgress(0, '准备中…');
 
   try {
@@ -596,6 +605,7 @@ els.makeBtn.addEventListener('click', async () => {
     state.busy = false;
     els.makeBtn.disabled = false;
     els.makeBtn.textContent = '生成实况照片';
+    els.cancelBtn.disabled = false;
     state.controller = null;
   }
 });

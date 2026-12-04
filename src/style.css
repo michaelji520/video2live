@@ -601,6 +601,12 @@ input[type='range']:disabled::-webkit-slider-thumb {
   border-color: var(--ink-3);
 }
 
+.btn-sm {
+  padding: 7px 12px;
+  font-size: 13px;
+  border-radius: 10px;
+}
+
 .btn-lg {
   width: 100%;
   padding: 13px 18px;
@@ -614,6 +620,13 @@ input[type='range']:disabled::-webkit-slider-thumb {
 
 .progress {
   margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+}
+.progress-bar {
+  grid-column: 1 / -1;
 }
 
 .progress-bar {
@@ -637,6 +650,13 @@ input[type='range']:disabled::-webkit-slider-thumb {
   font-size: 12.5px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
+}
+#cancelBtn {
+  margin-top: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  border-radius: 9px;
+  white-space: nowrap;
 }
 
 .error {

@@ -93,11 +93,22 @@ const toBytes = (src: BufferSource): Uint8Array =>
     : new Uint8Array(src.buffer as ArrayBuffer, src.byteOffset, src.byteLength);
 
 async function waitFor(predicate: () => boolean, signal?: AbortSignal) {
-  let guard = 0;
+  // 超时按「页面可见的时长」累计：iOS Safari 切到后台会暂停编码器，
+  // 期间队列不动，照墙钟计时会误报超时。
+  const pageHidden = () =>
+    typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  let waited = 0;
   while (!predicate()) {
     if (signal?.aborted) throw new Error('已取消');
-    await sleep(4);
-    if (++guard > 20000) throw new Error('处理超时');
+    await sleep(8);
+    if (!pageHidden()) waited += 8;
+    if (waited > 120_000) {
+      throw new Error(
+        pageHidden()
+          ? '处理超时：这个标签页在后台被系统暂停了，切回前台再试一次'
+          : '处理超时，换更短的片段或更小的视频试试',
+      );
+    }
   }
 }
 
@@ -387,28 +398,46 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
     throw new Error(`这个视频的编码格式（${video.codec}）浏览器解不了，先转成 H.264 MP4 试试`);
   }
 
-  for (const s of clipSamples) {
-    if (state.error) throw state.error;
-    if (signal?.aborted) throw new Error('已取消');
-    if ((decoder as { state?: string }).state === 'closed') {
-      throw new Error(`解码器初始化失败（${video.codec}），这个格式浏览器可能不支持`);
+  const closeQuietly = (c: { state: string; close(): void } | null) => {
+    try {
+      if (c && c.state !== 'closed') c.close();
+    } catch {
+      /* 已经关了就算了 */
     }
-    await waitFor(() => decoder.decodeQueueSize < 8, signal);
-    decoder.decode(
-      new EncodedVideoChunk({
-        type: s.isKey ? 'key' : 'delta',
-        timestamp: Math.round((s.cts / ts) * 1e6),
-        duration: Math.round((s.duration / ts) * 1e6),
-        data: new Uint8Array(info.data, s.offset, s.size),
-      }),
-    );
-  }
-  await decoder.flush();
-  decoder.close();
-  if (encoder) {
-    await waitFor(() => encoder!.encodeQueueSize === 0, signal);
-    await encoder.flush();
-    encoder.close();
+  };
+
+  // 不管正常结束、取消还是报错，都要把解码器/编码器关掉。
+  // 否则每取消一次就漏一个硬件解码实例，多试几次浏览器就分配不出新的了。
+  try {
+    let fed = 0;
+    for (const s of clipSamples) {
+      if (state.error) throw state.error;
+      if (signal?.aborted) throw new Error('已取消');
+      if ((decoder as { state?: string }).state === 'closed') {
+        throw new Error(`解码器初始化失败（${video.codec}），这个格式浏览器可能不支持`);
+      }
+      await waitFor(() => decoder.decodeQueueSize < 8, signal);
+      decoder.decode(
+        new EncodedVideoChunk({
+          type: s.isKey ? 'key' : 'delta',
+          timestamp: Math.round((s.cts / ts) * 1e6),
+          duration: Math.round((s.duration / ts) * 1e6),
+          data: new Uint8Array(info.data, s.offset, s.size),
+        }),
+      );
+      // 解码阶段也要给进度，4K 长片段光解码就有一两秒
+      if (++fed % 8 === 0) {
+        progress(0.02 + 0.06 * Math.min(1, fed / clipSamples.length), '解码画面');
+      }
+    }
+    await decoder.flush();
+    if (encoder) {
+      await waitFor(() => encoder!.encodeQueueSize === 0, signal);
+      await encoder.flush();
+    }
+  } finally {
+    closeQuietly(decoder);
+    closeQuietly(encoder);
   }
 
   if (state.error) throw state.error;
