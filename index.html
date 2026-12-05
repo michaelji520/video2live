@@ -227,6 +227,16 @@
       </section>
     </main>
 
+    <button type="button" class="debug-btn" id="debugBtn" aria-label="诊断信息">?</button>
+    <div class="debug-panel" id="debugPanel" hidden>
+      <div class="debug-head">
+        <strong>诊断信息</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="debugCopy">复制</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="debugClose">关闭</button>
+      </div>
+      <pre id="debugOut">收集中…</pre>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

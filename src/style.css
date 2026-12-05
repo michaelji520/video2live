@@ -854,3 +854,66 @@ input[type='range']:disabled::-webkit-slider-thumb {
     height: 260px;
   }
 }
+
+/* 诊断面板：只在排查问题时用，不干扰正常界面 */
+.debug-btn {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 50;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--ink-3);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  opacity: 0.55;
+}
+.debug-btn:hover {
+  opacity: 1;
+  color: var(--ink);
+}
+
+.debug-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  /* 必须完全不透明：半透明会让下层页面文字透上来，读不了 */
+  background: #0b0e14;
+  color: #d6dae6;
+  padding: max(18px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  -webkit-overflow-scrolling: touch;
+}
+.debug-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: #fff;
+}
+.debug-head strong {
+  flex: 1;
+  font-size: 15px;
+}
+.debug-panel pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.62;
+}
+
+/* 面板里的按钮在深色底上要看得见 */
+.debug-panel .btn-ghost {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #cfd4e2;
+  background: rgba(255, 255, 255, 0.06);
+}

@@ -8,6 +8,17 @@ initI18n();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/* ---------------- 诊断日志（只在排查时用，正常流程零开销） ---------------- */
+
+const dbgLines: string[] = [];
+function dbg(msg: string) {
+  dbgLines.push(`${new Date().toISOString().slice(11, 23)} ${msg}`);
+  if (dbgLines.length > 60) dbgLines.shift();
+}
+
+let lastVideoError = '';
+let lastDemuxError = '';
+
 const els = {
   dropzone: $('dropzone'),
   pickBtn: $<HTMLButtonElement>('pickBtn'),
@@ -41,6 +52,7 @@ const els = {
   makeBtn: $<HTMLButtonElement>('makeBtn'),
   langBtn: $<HTMLButtonElement>('langBtn'),
   clipHint: $('clipHint'),
+  debugBtn: $<HTMLButtonElement>('debugBtn'),
   cancelBtn: $<HTMLButtonElement>('cancelBtn'),
   progress: $('progress'),
   progressBar: $('progressBar'),
@@ -140,6 +152,8 @@ async function loadFile(file: File) {
  */
 async function readDuration(file: File): Promise<number> {
   const v = els.video;
+  dbg(`file: ${file.name} | ${file.size}B | type=${file.type || '(空)'}`);
+  dbg(`video: readyState=${v.readyState} duration=${v.duration} w=${v.videoWidth} h=${v.videoHeight}`);
   if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
 
   // 第二层：seek 到极远处，浏览器会把 currentTime 夹到末尾并算出真实时长
@@ -171,17 +185,24 @@ async function readDuration(file: File): Promise<number> {
     }
     setTimeout(() => finish(v.duration), 1500);
   });
+  dbg('seek 兜底结果: ' + bySeek);
   if (bySeek > 0) return bySeek;
 
   // 第三层：直接解析容器头，读 mvhd 里的时长。
   // 这条不依赖 <video>，即使浏览器完全放不了这个文件也能拿到时长。
-  if (file.size > 300 * 1024 * 1024) return 0; // 太大就别整个读进内存了
+  if (file.size > 300 * 1024 * 1024) {
+    dbg('文件超过 300MB，跳过 demux 兜底');
+    return 0;
+  }
   try {
     const info = await demux(file);
     // 缓存下来，生成时直接复用，省一次解析
     state.demuxed = info;
+    dbg(`demux 成功: ${info.video.codec} ${info.video.width}x${info.video.height} ${info.duration.toFixed(2)}s 音频=${info.audio ? info.audio.codec : '无'}`);
     return info.duration;
-  } catch {
+  } catch (e) {
+    lastDemuxError = e instanceof Error ? e.message : String(e);
+    dbg('demux 失败: ' + lastDemuxError);
     return 0;
   }
 }
@@ -196,7 +217,12 @@ function waitVideoReady() {
       resolve(ok);
     };
     const onOk = () => done(true);
-    const onErr = () => done(false);
+    const onErr = () => {
+      const e = v.error;
+      lastVideoError = e ? `code=${e.code} ${e.message || ''}` : 'error 事件（无 error 对象）';
+      dbg('video error: ' + lastVideoError);
+      done(false);
+    };
     v.addEventListener('loadedmetadata', onOk, { once: true });
     v.addEventListener('error', onErr, { once: true });
     setTimeout(() => done(v.readyState >= 1), 8000);
@@ -789,3 +815,105 @@ window.addEventListener('resize', () => {
 });
 
 syncUI();
+
+/* ---------------- 诊断面板 ---------------- */
+
+async function collectDebug(): Promise<string> {
+  const out: string[] = [];
+  out.push('=== 环境 ===');
+  out.push('UA: ' + navigator.userAgent);
+  out.push(`平台: ${navigator.platform} | 语言: ${navigator.language}`);
+  out.push(`视口: ${innerWidth}x${innerHeight} @${devicePixelRatio}x | 可见=${!document.hidden}`);
+  out.push('安全上下文: ' + (isSecureContext ? '是' : '否'));
+
+  out.push('');
+  out.push('=== WebCodecs ===');
+  out.push(`VideoDecoder: ${typeof VideoDecoder} | VideoEncoder: ${typeof VideoEncoder}`);
+  out.push(`AudioDecoder: ${typeof AudioDecoder} | AudioEncoder: ${typeof AudioEncoder}`);
+  out.push(`OffscreenCanvas: ${typeof OffscreenCanvas} | VideoFrame: ${typeof VideoFrame}`);
+
+  if (typeof VideoEncoder !== 'undefined') {
+    const codecs = ['hvc1.1.6.L93.B0', 'hvc1.1.6.L123.B0', 'hvc1.1.6.L153.B0', 'avc1.640028', 'avc1.42e01f'];
+    for (const codec of codecs) {
+      try {
+        const s = await VideoEncoder.isConfigSupported({
+          codec,
+          width: 1080,
+          height: 1920,
+          bitrate: 8_000_000,
+          framerate: 30,
+        } as VideoEncoderConfig);
+        out.push(`  编码 ${codec}: ${s.supported ? '支持' : '不支持'}`);
+      } catch (e) {
+        out.push(`  编码 ${codec}: 异常 ${(e as Error).message}`);
+      }
+    }
+  }
+  if (typeof VideoDecoder !== 'undefined') {
+    const decs = ['avc1.640028', 'hvc1.1.6.L93.B0', 'vp09.00.10.08', 'vp8'];
+    for (const codec of decs) {
+      try {
+        const s = await VideoDecoder.isConfigSupported({ codec } as VideoDecoderConfig);
+        out.push(`  解码 ${codec}: ${s.supported ? '支持' : '不支持'}`);
+      } catch (e) {
+        out.push(`  解码 ${codec}: 异常 ${(e as Error).message}`);
+      }
+    }
+  }
+
+  out.push('');
+  out.push('=== 当前文件 ===');
+  if (state.file) {
+    out.push(`名称: ${state.file.name}`);
+    out.push(`大小: ${state.file.size} B (${(state.file.size / 1048576).toFixed(2)} MB)`);
+    out.push(`type: ${state.file.type || '(空)'}`);
+    out.push(`lastModified: ${new Date(state.file.lastModified).toISOString()}`);
+  } else {
+    out.push('(未选择)');
+  }
+  out.push('');
+  out.push('=== 解析结果 ===');
+  out.push(`state.duration: ${state.duration}`);
+  out.push(`video 元素: readyState=${els.video.readyState} duration=${els.video.duration} ${els.video.videoWidth}x${els.video.videoHeight}`);
+  out.push(`video error: ${lastVideoError || '(无)'}`);
+  out.push(`demux error: ${lastDemuxError || '(无)'}`);
+  out.push(`缓存的 demux: ${state.demuxed ? `${state.demuxed.video.codec} ${state.demuxed.duration.toFixed(2)}s` : '(无)'}`);
+
+  out.push('');
+  out.push('=== 日志 ===');
+  out.push(dbgLines.length ? dbgLines.join('\n') : '(空)');
+  return out.join('\n');
+}
+
+els.debugBtn.addEventListener('click', async () => {
+  const panel = $('debugPanel');
+  const pre = $('debugOut');
+  panel.hidden = false;
+  pre.textContent = '收集中…';
+  try {
+    pre.textContent = await collectDebug();
+  } catch (e) {
+    pre.textContent = '收集失败: ' + (e as Error).message;
+  }
+});
+
+$('debugClose').addEventListener('click', () => {
+  $('debugPanel').hidden = true;
+});
+
+$('debugCopy').addEventListener('click', async () => {
+  const text = $('debugOut').textContent ?? '';
+  try {
+    await navigator.clipboard.writeText(text);
+    $('debugCopy').textContent = '已复制';
+    setTimeout(() => ($('debugCopy').textContent = '复制'), 1500);
+  } catch {
+    // 剪贴板可能被拒绝，退回选中文本让用户手动复制
+    const range = document.createRange();
+    range.selectNodeContents($('debugOut'));
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    $('debugCopy').textContent = '请长按选中复制';
+  }
+});
