@@ -1,5 +1,5 @@
 import './style.css';
-import { buildLivePhoto, paint, setDebugHook, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
+import { buildLivePhoto, grabFrames, paint, setDebugHook, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
 import { demux, type DemuxedFile } from './lib/mp4';
 import { buildPvtZip } from './lib/zip';
 import { initI18n, onLangChange, t, toggleLang, type TKey } from './i18n';
@@ -76,6 +76,8 @@ const state = {
   file: null as File | null,
   url: null as string | null,
   demuxed: null as DemuxedFile | null,
+  staticFrame: null as ImageBitmap | null,
+  playable: true,
   duration: 0,
   start: 0,
   length: 3,
@@ -108,20 +110,21 @@ async function loadFile(file: File) {
   state.result = null;
   state.zip = null;
   state.demuxed = null;
+  state.staticFrame = null;
   els.result.hidden = true;
 
   els.dropzone.hidden = true;
   els.stageBody.hidden = false;
   els.video.src = state.url;
 
-  const playable = await waitVideoReady();
+  state.playable = await waitVideoReady();
   state.duration = await readDuration(file);
   if (!state.duration) {
     showError(t('errNoDuration'));
     return;
   }
-  // 浏览器放不了不代表生成不了：生成走 WebCodecs，不依赖 <video>
-  if (!playable) showNotice(t('errNoPreview'));
+  // 浏览器放不了不代表生成不了（生成走 WebCodecs），先别提示，
+  // 等下面的兜底预览跑完，真取不到画面再说
   if (state.duration < 0.6) {
     showError(t('errTooShort'));
     return;
@@ -137,9 +140,17 @@ async function loadFile(file: File) {
 
   setupRanges();
   syncUI();
-  drawPreview();
-  startFrameLoop();
-  buildStrip();
+
+  // <video> 能用就照常走预览；用不了（ProRes、10-bit HEVC 等）就用 WebCodecs 抓帧补上
+  const videoUsable = els.video.videoWidth > 0 && !els.video.error;
+  if (videoUsable) {
+    drawPreview();
+    startFrameLoop();
+    buildStrip();
+  } else {
+    dbg(`video 不可用（videoWidth=${els.video.videoWidth}），改用解码器抓帧`);
+    await buildFallbackPreview();
+  }
   els.makeBtn.disabled = false;
   refreshVideoMeta();
 }
@@ -273,14 +284,19 @@ function refreshPreviewBox() {
 
 function drawPreview() {
   const shaped = state.shape !== 'original';
-  if (!shaped || !state.duration) {
+  // 没有静态帧且用原尺寸时，直接交给 <video> 显示，省一次绘制
+  if (!shaped && !state.staticFrame) {
     els.previewCanvas.hidden = true;
     els.video.hidden = false;
     stopFrameLoop();
     return;
   }
-  const vw = els.video.videoWidth;
-  const vh = els.video.videoHeight;
+  if (!state.duration) return;
+
+  // 源：优先静态帧（<video> 打不开时），否则用视频元素
+  const source: CanvasImageSource = state.staticFrame ?? els.video;
+  const vw = state.staticFrame ? state.staticFrame.width : els.video.videoWidth;
+  const vh = state.staticFrame ? state.staticFrame.height : els.video.videoHeight;
   if (!vw || !vh) return;
 
   if (!previewBox.w || !previewBox.h) refreshPreviewBox();
@@ -302,13 +318,14 @@ function drawPreview() {
   if (els.previewCanvas.height !== ch) els.previewCanvas.height = ch;
 
   pctx.imageSmoothingQuality = 'medium';
-  paint(pctx, els.video, vw, vh, cw, ch, state.fill, state.offsetX, state.offsetY);
+  paint(pctx, source, vw, vh, cw, ch, state.fill, state.offsetX, state.offsetY);
 }
 
 let frameCbId = 0;
 
 function startFrameLoop() {
-  if (frameLoopOn || state.shape === 'original') return;
+  // 静态帧模式下没有视频帧回调，逐帧重绘也没意义
+  if (frameLoopOn || state.shape === 'original' || state.staticFrame) return;
   const video = els.video as HTMLVideoElement & {
     requestVideoFrameCallback?: (cb: () => void) => number;
     cancelVideoFrameCallback?: (id: number) => void;
@@ -380,6 +397,66 @@ function seekVideo(v: HTMLVideoElement, t: number, duration: number) {
     // 4K 上 seek 偶尔不回调，兜一下底，别把整个流程卡死
     setTimeout(finish, 1200);
   });
+}
+
+/** ImageBitmap -> dataURL，给 <img> 用 */
+function bitmapToDataUrl(bmp: ImageBitmap, quality = 0.6): string {
+  const c = document.createElement('canvas');
+  c.width = bmp.width;
+  c.height = bmp.height;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(bmp, 0, 0);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+/**
+ * <video> 打不开时的预览：直接用 WebCodecs 解出画面。
+ *
+ * 实况照片本来就是短视频，顺序解码到末尾的成本可以接受。
+ */
+async function buildFallbackPreview() {
+  if (!state.demuxed) {
+    imgsCleanup();
+    return;
+  }
+  const count = 10;
+  els.stripFrames.innerHTML = '';
+  const imgs: HTMLImageElement[] = [];
+  for (let i = 0; i < count; i++) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.className = 'strip-loading';
+    els.stripFrames.appendChild(img);
+    imgs.push(img);
+  }
+
+  const times = Array.from({ length: count }, (_, i) => ((i + 0.5) / count) * state.duration * 0.999);
+  const { bitmaps, error } = await grabFrames(state.demuxed, times, 240);
+
+  let filled = 0;
+  bitmaps.forEach((bmp, i) => {
+    if (!bmp) return;
+    imgs[i].src = bitmapToDataUrl(bmp);
+    imgs[i].classList.remove('strip-loading');
+    filled++;
+  });
+  imgs.forEach((img) => img.classList.remove('strip-loading'));
+
+  if (error) dbg('抓帧失败: ' + error);
+
+  if (filled === 0) {
+    if (!state.playable) showNotice(t('errNoPreview'));
+    return;
+  }
+
+  // 首帧做预览
+  state.staticFrame = bitmaps[0] ?? bitmaps.find(Boolean) ?? null;
+  dbg(`解码兜底预览：抓到 ${filled}/${count} 帧`);
+  drawPreview();
+}
+
+function imgsCleanup() {
+  els.stripFrames.querySelectorAll('.strip-loading').forEach((el) => el.classList.remove('strip-loading'));
 }
 
 async function buildStrip() {

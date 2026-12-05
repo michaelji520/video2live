@@ -185,6 +185,105 @@ export function paint(
   }
 }
 
+/**
+ * 用 WebCodecs 抓取指定时间点的画面。
+ *
+ * 用途：某些格式（ProRes、10-bit HEVC 等）Safari 的 <video> 打不开，
+ * 预览区和帧条会全空。这条路径绕开 <video>，直接解码成图。
+ *
+ * 因为是顺序解码，必须从关键帧一路解到最晚的目标时间，所以只用短视频
+ * （实况照片本身也就 5 秒内）。
+ */
+export async function grabFrames(
+  info: DemuxedFile,
+  times: number[],
+  maxWidth = 480,
+): Promise<{ bitmaps: (ImageBitmap | null)[]; error: string }> {
+  const v = info.video;
+  const bitmaps: (ImageBitmap | null)[] = times.map(() => null);
+  if (!v.samples.length || !times.length) return { bitmaps, error: '没有样本' };
+
+  const ts = v.timescale;
+  const targets = times.map((t) => t * 1e6);
+  const lastTarget = Math.max(...targets);
+  const startIdx = Math.max(0, v.samples.findIndex((s) => s.isKey));
+
+  // 帧间隔的一半多一点作为命中窗口，保证每个目标都能落到某一帧上
+  const frameDurUs = (v.samples[startIdx]?.duration ?? 1) / ts * 1e6;
+  const hitWindow = Math.max(20000, frameDurUs * 1.6);
+
+  const scale = Math.min(1, maxWidth / Math.max(1, v.width));
+  const cw = Math.max(2, Math.round(v.width * scale));
+  const ch = Math.max(2, Math.round(v.height * scale));
+  const canvas = new OffscreenCanvas(cw, ch);
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.imageSmoothingQuality = 'medium';
+
+  let failure = '';
+  const decoder = new VideoDecoder({
+    output: (frame) => {
+      try {
+        const t = frame.timestamp;
+        for (let i = 0; i < targets.length; i++) {
+          if (bitmaps[i]) continue;
+          if (Math.abs(t - targets[i]) <= hitWindow) {
+            ctx.drawImage(frame as unknown as CanvasImageSource, 0, 0, cw, ch);
+            // transferToImageBitmap 会清空画布，所以每次都立刻取走
+            bitmaps[i] = canvas.transferToImageBitmap();
+          }
+        }
+      } finally {
+        frame.close();
+      }
+    },
+    error: (e) => {
+      failure = e instanceof Error ? e.message : String(e);
+    },
+  });
+
+  try {
+    decoder.configure({
+      codec: v.codec,
+      description: v.description.length ? v.description : undefined,
+      codedWidth: v.width,
+      codedHeight: v.height,
+    });
+  } catch (e) {
+    return { bitmaps, error: `解码器拒绝 ${v.codec}: ${(e as Error).message}` };
+  }
+
+  for (let i = startIdx; i < v.samples.length; i++) {
+    if (failure) break;
+    if (bitmaps.every(Boolean)) break;
+    const smp = v.samples[i];
+    const tUs = (smp.cts / ts) * 1e6;
+    if (tUs > lastTarget + hitWindow) break;
+
+    decoder.decode(
+      new EncodedVideoChunk({
+        type: smp.isKey ? 'key' : 'delta',
+        timestamp: Math.round(tUs),
+        duration: Math.round((smp.duration / ts) * 1e6),
+        data: new Uint8Array(info.data, smp.offset, smp.size),
+      }),
+    );
+    if (decoder.decodeQueueSize > 16) await new Promise<void>((r) => setTimeout(r, 4));
+  }
+
+  try {
+    await decoder.flush();
+  } catch {
+    /* flush 抛错一般伴随 error 回调，用 failure 判断 */
+  }
+  try {
+    decoder.close();
+  } catch {
+    /* ignore */
+  }
+
+  return { bitmaps, error: failure };
+}
+
 export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   const progress = (p: number, note?: string) => opts.onProgress?.(p, note);
   const { signal } = opts;
