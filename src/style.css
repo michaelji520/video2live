@@ -697,6 +697,12 @@ input[type='range']:disabled::-webkit-slider-thumb {
   white-space: nowrap;
 }
 
+.error.notice {
+  color: var(--ink-2);
+  background: rgba(88, 80, 236, 0.07);
+  border-color: rgba(88, 80, 236, 0.18);
+}
+
 .error {
   margin: 12px 0 0;
   font-size: 13px;

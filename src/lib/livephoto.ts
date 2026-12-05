@@ -27,6 +27,8 @@ export interface BuildOptions {
   offsetY: number;
   onProgress?: (progress: number, note?: string) => void;
   signal?: AbortSignal;
+  /** 已解析过的容器信息（加载阶段为读时长做过一次，复用避免再解一遍） */
+  demuxed?: DemuxedFile;
 }
 
 export interface BuildResult {
@@ -183,7 +185,7 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   const state = { error: null as Error | null };
 
   progress(0.02, 'noteRead');
-  const info: DemuxedFile = await demux(opts.file);
+  const info: DemuxedFile = opts.demuxed ?? (await demux(opts.file));
   const video = info.video;
   if (!video.samples.length) throw new Error(t('errNoSamples'));
 

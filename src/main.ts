@@ -1,5 +1,6 @@
 import './style.css';
 import { buildLivePhoto, paint, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
+import { demux, type DemuxedFile } from './lib/mp4';
 import { buildPvtZip } from './lib/zip';
 import { initI18n, onLangChange, t, toggleLang, type TKey } from './i18n';
 
@@ -60,6 +61,7 @@ const MAX_LENGTH = 5;
 const state = {
   file: null as File | null,
   url: null as string | null,
+  demuxed: null as DemuxedFile | null,
   duration: 0,
   start: 0,
   length: 3,
@@ -91,21 +93,21 @@ async function loadFile(file: File) {
   state.url = URL.createObjectURL(file);
   state.result = null;
   state.zip = null;
+  state.demuxed = null;
   els.result.hidden = true;
 
   els.dropzone.hidden = true;
   els.stageBody.hidden = false;
   els.video.src = state.url;
 
-  const ready = await waitVideoReady();
-  if (!ready) {
-    showError(t('errCantOpen'));
-  }
-  state.duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
+  const playable = await waitVideoReady();
+  state.duration = await readDuration(file);
   if (!state.duration) {
     showError(t('errNoDuration'));
     return;
   }
+  // 浏览器放不了不代表生成不了：生成走 WebCodecs，不依赖 <video>
+  if (!playable) showNotice(t('errNoPreview'));
   if (state.duration < 0.6) {
     showError(t('errTooShort'));
     return;
@@ -126,6 +128,62 @@ async function loadFile(file: File) {
   buildStrip();
   els.makeBtn.disabled = false;
   refreshVideoMeta();
+}
+
+/**
+ * 读视频时长。
+ *
+ * iOS Safari 有个老问题：MP4 的 moov 在文件尾部时，<video> 未播放前
+ * duration 返回 Infinity（不是 NaN），直接 Number.isFinite 判断会误判成读不出。
+ *
+ * 三层兜底：正常读 → seek 到末尾逼它算 → 自己解析容器。
+ */
+async function readDuration(file: File): Promise<number> {
+  const v = els.video;
+  if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
+
+  // 第二层：seek 到极远处，浏览器会把 currentTime 夹到末尾并算出真实时长
+  const bySeek = await new Promise<number>((resolve) => {
+    let settled = false;
+    const finish = (d: number) => {
+      if (settled) return;
+      settled = true;
+      v.removeEventListener('durationchange', check);
+      v.removeEventListener('timeupdate', check);
+      if (Number.isFinite(d) && d > 0) {
+        try {
+          v.currentTime = 0;
+        } catch {
+          /* ignore */
+        }
+        resolve(d);
+      } else {
+        resolve(0);
+      }
+    };
+    const check = () => finish(v.duration);
+    v.addEventListener('durationchange', check);
+    v.addEventListener('timeupdate', check);
+    try {
+      v.currentTime = 1e7;
+    } catch {
+      finish(0);
+    }
+    setTimeout(() => finish(v.duration), 1500);
+  });
+  if (bySeek > 0) return bySeek;
+
+  // 第三层：直接解析容器头，读 mvhd 里的时长。
+  // 这条不依赖 <video>，即使浏览器完全放不了这个文件也能拿到时长。
+  if (file.size > 300 * 1024 * 1024) return 0; // 太大就别整个读进内存了
+  try {
+    const info = await demux(file);
+    // 缓存下来，生成时直接复用，省一次解析
+    state.demuxed = info;
+    return info.duration;
+  } catch {
+    return 0;
+  }
 }
 
 function waitVideoReady() {
@@ -331,6 +389,8 @@ async function buildStrip() {
     setTimeout(() => resolve(false), 5000);
   });
   if (!ready || token !== stripToken) {
+    // 抓不了帧（浏览器不支持这个格式）就把骨架去掉，别一直转
+    imgs.forEach((img) => img.classList.remove('strip-loading'));
     cleanup();
     return;
   }
@@ -529,11 +589,10 @@ function syncUI() {
 
 function refreshVideoMeta() {
   if (!state.duration) return;
-  els.videoMeta.textContent = t('videoMeta', {
-    w: els.video.videoWidth,
-    h: els.video.videoHeight,
-    dur: fmt(state.duration),
-  });
+  // 浏览器放不了这个文件时 videoWidth 是 0，退回容器里解析出的尺寸
+  const w = els.video.videoWidth || state.demuxed?.video.width || 0;
+  const h = els.video.videoHeight || state.demuxed?.video.height || 0;
+  els.videoMeta.textContent = t('videoMeta', { w, h, dur: fmt(state.duration) });
 }
 
 /* ---------------- 语言切换 ---------------- */
@@ -566,6 +625,14 @@ onLangChange(() => {
 
 function showError(msg: string) {
   els.errorText.textContent = msg;
+  els.errorText.classList.remove('notice');
+  els.errorText.hidden = false;
+}
+
+/** 非致命提示：用中性配色，别让用户以为出错了 */
+function showNotice(msg: string) {
+  els.errorText.textContent = msg;
+  els.errorText.classList.add('notice');
   els.errorText.hidden = false;
 }
 
@@ -612,6 +679,7 @@ els.makeBtn.addEventListener('click', async () => {
       offsetX: state.offsetX,
       offsetY: state.offsetY,
       signal: state.controller.signal,
+      demuxed: state.demuxed ?? undefined,
       onProgress: (p, note) => setProgress(p, note as TKey),
     });
 

@@ -82,7 +82,8 @@ const zh = {
 
   errFileType: '请选择 MP4、MOV 或 WebM 视频文件',
   errCantOpen: '浏览器打不开这个视频（可能是 HEVC 编码），生成可能会失败',
-  errNoDuration: '读不出视频时长，换一个文件试试',
+  errNoDuration: '读不出视频时长。如果是 iCloud 里还没下载的文件，先存到本地再试。',
+  errNoPreview: '这个格式浏览器不能直接预览，但可以正常生成。预览区会是空的。',
   errTooShort: '视频太短了，实况照片至少要 0.6 秒的画面',
   errTooLarge: '这个视频超过 600MB，浏览器里处理会非常慢，先剪短再试',
 
@@ -195,7 +196,8 @@ const en: Dict = {
 
   errFileType: 'Please choose an MP4, MOV or WebM video',
   errCantOpen: 'The browser cannot open this video (HEVC?), conversion may fail',
-  errNoDuration: 'Could not read the video duration — try another file',
+  errNoDuration: 'Could not read the video duration. If the file is still in iCloud, download it to the device first.',
+  errNoPreview: 'This browser cannot preview this format, but conversion still works. The preview area stays blank.',
   errTooShort: 'Too short: a Live Photo needs at least 0.6s of footage',
   errTooLarge: 'This file is over 600MB. Processing in a browser would be very slow — trim it first.',
 
