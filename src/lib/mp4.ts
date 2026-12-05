@@ -37,6 +37,8 @@ export interface TrackInfo {
   frameRate: number;
   /** 源 tkhd 的 display matrix（9 个 16.16 定点整数），直通时原样写回 */
   matrix: number[];
+  /** 样本表校验结果（排查用） */
+  sampleCheck: string;
 }
 
 export interface DemuxedFile {
@@ -136,6 +138,80 @@ function readEditList(data: Uint8Array, trackId: number): number {
     (data[elst.bodyStart + 14] << 8) |
     data[elst.bodyStart + 15];
   return mediaTime > 0 ? mediaTime : 0;
+}
+
+/**
+ * 自己从 stbl 里算样本偏移，用来校验 mp4box 给的 offset/size。
+ *
+ * mp4box 在个别容器上会算出越界或空样本，Safari 的解码器会直接报
+ * "buffer has no frame"。这条路径不依赖它。
+ */
+export function inspectSamples(data: Uint8Array, trackId: number): { offset: number; size: number; isKey: boolean }[] {
+  const trak = findTrak(data, trackId);
+  if (!trak) return [];
+  const mdia = child(data, trak, 'mdia');
+  if (!mdia) return [];
+  const minf = child(data, mdia, 'minf');
+  if (!minf) return [];
+  const stbl = child(data, minf, 'stbl');
+  if (!stbl) return [];
+
+  const stsz = child(data, stbl, 'stsz');
+  const stsc = child(data, stbl, 'stsc');
+  const stco = child(data, stbl, 'stco');
+  const co64 = child(data, stbl, 'co64');
+  const stss = child(data, stbl, 'stss');
+  if (!stsz || !stsc || (!stco && !co64)) return [];
+
+  // 样本大小
+  const fixedSize = readU32At(data, stsz.bodyStart + 4);
+  const count = readU32At(data, stsz.bodyStart + 8);
+  const sizes: number[] = [];
+  for (let i = 0; i < count; i++) {
+    sizes.push(fixedSize !== 0 ? fixedSize : readU32At(data, stsz.bodyStart + 12 + i * 4));
+  }
+
+  // chunk -> 每 chunk 样本数
+  const stscCount = readU32At(data, stsc.bodyStart + 4);
+  const runs: { firstChunk: number; perChunk: number }[] = [];
+  for (let i = 0; i < stscCount; i++) {
+    const at = stsc.bodyStart + 8 + i * 12;
+    runs.push({
+      firstChunk: readU32At(data, at),
+      perChunk: readU32At(data, at + 4),
+    });
+  }
+
+  // chunk 偏移
+  const chunkCount = readU32At(data, (stco ?? co64)!.bodyStart + 4);
+  const chunkOffsets: number[] = [];
+  for (let i = 0; i < chunkCount; i++) {
+    const at = (stco ?? co64)!.bodyStart + 8 + i * (stco ? 4 : 8);
+    chunkOffsets.push(stco ? readU32At(data, at) : readU32At(data, at) * 2 ** 32 + readU32At(data, at + 4));
+  }
+
+  // 关键帧表
+  const keySet = new Set<number>();
+  if (stss) {
+    const n = readU32At(data, stss.bodyStart + 4);
+    for (let i = 0; i < n; i++) keySet.add(readU32At(data, stss.bodyStart + 8 + i * 4));
+  }
+
+  // 逐 chunk 摊开
+  const out: { offset: number; size: number; isKey: boolean }[] = [];
+  let sampleIdx = 0;
+  for (let c = 1; c <= chunkOffsets.length && sampleIdx < count; c++) {
+    let per = 0;
+    for (const r of runs) if (r.firstChunk <= c) per = r.perChunk;
+    if (!per) continue;
+    let off = chunkOffsets[c - 1];
+    for (let k = 0; k < per && sampleIdx < count; k++, sampleIdx++) {
+      const size = sizes[sampleIdx];
+      out.push({ offset: off, size, isKey: keySet.has(sampleIdx + 1) });
+      off += size;
+    }
+  }
+  return out;
 }
 
 /** 找出某个轨道的 esds 原始 payload（含 version/flags） */
@@ -250,6 +326,8 @@ export async function demux(file: File): Promise<DemuxedFile> {
 
   if (!info.videoTracks?.length) throw new Error('这个文件里没有视频轨道');
 
+  let sampleFix = '';
+
   const buildTrack = (trackInfo: any): TrackInfo => {
     const trak = mp4.getTrackById(trackInfo.id);
     const samples: RawSample[] = (trak.samples ?? []).map((s: any) => ({
@@ -270,6 +348,28 @@ export async function demux(file: File): Promise<DemuxedFile> {
         const esds = rawEsds(new Uint8Array(data), trackInfo.id);
         if (esds) description = findDescriptor(esds, 0x05, 4) ?? new Uint8Array(0);
       }
+    }
+
+    // 校验 mp4box 的样本偏移：个别容器上它会算出越界/空样本，
+    // Safari 的解码器会直接报 "buffer has no frame"，Chrome 反而容错。
+    try {
+      const own = inspectSamples(new Uint8Array(data), trackInfo.id);
+      if (own.length === samples.length && own.length > 0) {
+        const mismatch = samples.findIndex((x, i) => x.offset !== own[i].offset || x.size !== own[i].size);
+        if (mismatch >= 0) {
+          for (let i = 0; i < samples.length; i++) {
+            samples[i].offset = own[i].offset;
+            samples[i].size = own[i].size;
+          }
+          sampleFix = `stbl 校验修正 ${samples.length} 个样本（首个差异 #${mismatch + 1}）`;
+        } else {
+          sampleFix = 'stbl 校验一致';
+        }
+      } else if (own.length) {
+        sampleFix = `样本数不一致：mp4box ${samples.length} vs stbl ${own.length}，未替换`;
+      }
+    } catch (e) {
+      sampleFix = 'stbl 校验失败: ' + (e as Error).message;
     }
 
     // 用样本时长中位数算帧率：比总数/总时长准（首尾可能有 edit list 截断）
@@ -295,6 +395,7 @@ export async function demux(file: File): Promise<DemuxedFile> {
       editStart: readEditList(new Uint8Array(data), trackInfo.id),
       frameRate,
       matrix: readMatrix(new Uint8Array(data), trackInfo.id),
+      sampleCheck: sampleFix,
     };
   };
 

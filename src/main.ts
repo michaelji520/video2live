@@ -1,5 +1,5 @@
 import './style.css';
-import { buildLivePhoto, paint, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
+import { buildLivePhoto, paint, setDebugHook, targetSize, type BuildResult, type Fill, type Shape } from './lib/livephoto';
 import { demux, type DemuxedFile } from './lib/mp4';
 import { buildPvtZip } from './lib/zip';
 import { initI18n, onLangChange, t, toggleLang, type TKey } from './i18n';
@@ -18,6 +18,8 @@ function dbg(msg: string) {
 
 let lastVideoError = '';
 let lastDemuxError = '';
+
+setDebugHook((msg) => dbg(msg));
 
 const els = {
   dropzone: $('dropzone'),
@@ -877,7 +879,15 @@ async function collectDebug(): Promise<string> {
   out.push(`video 元素: readyState=${els.video.readyState} duration=${els.video.duration} ${els.video.videoWidth}x${els.video.videoHeight}`);
   out.push(`video error: ${lastVideoError || '(无)'}`);
   out.push(`demux error: ${lastDemuxError || '(无)'}`);
-  out.push(`缓存的 demux: ${state.demuxed ? `${state.demuxed.video.codec} ${state.demuxed.duration.toFixed(2)}s` : '(无)'}`);
+  if (state.demuxed) {
+    const v = state.demuxed.video;
+    out.push(`缓存的 demux: ${v.codec} ${v.width}x${v.height} ${state.demuxed.duration.toFixed(2)}s | 轨道 ${state.demuxed.audio ? 2 : 1}`);
+    out.push(`样本表校验: ${v.sampleCheck}`);
+    out.push(`样本数: ${v.samples.length} | 首个 offset=${v.samples[0]?.offset} size=${v.samples[0]?.size}`);
+    out.push(`description: ${v.description.length} B | timescale=${v.timescale}`);
+  } else {
+    out.push('缓存的 demux: (无)');
+  }
 
   out.push('');
   out.push('=== 日志 ===');

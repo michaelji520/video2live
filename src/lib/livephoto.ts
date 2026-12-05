@@ -91,6 +91,12 @@ export function targetSize(
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 由 UI 层注入的诊断日志钩子，库层不直接依赖它 */
+let dbgSafe: (msg: string) => void = () => {};
+export function setDebugHook(fn: (msg: string) => void) {
+  dbgSafe = fn;
+}
+
 /** BufferSource -> Uint8Array（不复制视图） */
 const toBytes = (src: BufferSource): Uint8Array =>
   src instanceof ArrayBuffer
@@ -413,6 +419,18 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
 
   // 不管正常结束、取消还是报错，都要把解码器/编码器关掉。
   // 否则每取消一次就漏一个硬件解码实例，多试几次浏览器就分配不出新的了。
+  // 排查用：记录切片参数，越界的话直接报明确错误，别让解码器吐模糊信息
+  const firstSample = clipSamples[0];
+  dbgSafe(
+    `切片: ${clipSamples.length} 个样本 | 首个 offset=${firstSample.offset} size=${firstSample.size} key=${firstSample.isKey} | 文件 ${info.data.byteLength}B | description ${video.description.length}B | ${video.codec} ${video.width}x${video.height} | stbl: ${video.sampleCheck}`,
+  );
+  const overrun = clipSamples.find((x) => x.size <= 0 || x.offset + x.size > info.data.byteLength);
+  if (overrun) {
+    throw new Error(
+      `样本越界: offset=${overrun.offset} size=${overrun.size} 文件长度=${info.data.byteLength}`,
+    );
+  }
+
   try {
     let fed = 0;
     for (const s of clipSamples) {

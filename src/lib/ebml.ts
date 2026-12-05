@@ -382,6 +382,7 @@ export function demuxWebm(data: ArrayBuffer, name: string): DemuxedFile {
       editStart: 0,
       frameRate: Math.round((1_000_000 / medianUs) * 100) / 100,
       matrix: [],
+      sampleCheck: 'WebM 不走 stbl',
     };
   };
 
