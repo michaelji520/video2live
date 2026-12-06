@@ -104,6 +104,8 @@ async function loadFile(file: File) {
     return;
   }
   hideError();
+  // 换文件前先掐掉悬停播放，否则旧片段会跟着新视频继续转
+  stopHoverPlay(false);
   state.file = file;
   if (state.url) URL.revokeObjectURL(state.url);
   state.url = URL.createObjectURL(file);
@@ -375,6 +377,76 @@ els.preview.addEventListener('pointerup', () => {
 els.preview.addEventListener('pointercancel', () => {
   viewDrag = null;
 });
+
+/* ---------------- 悬停播放 ---------------- */
+
+// 触屏设备上 pointerenter 会在点按之后才触发，行为很怪，干脆不启用
+const hoverCapable = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+let hoverPlaying = false;
+let hoverRaf = 0;
+
+/** 静帧时刻：从这一帧开始播，最接近成品实况照片的观感 */
+function stillTime() {
+  return clamp(state.start + state.photoOffset, 0, Math.max(0, state.duration - 0.02));
+}
+
+function canHoverPlay() {
+  const v = els.video;
+  // 浏览器解不出来的文件（ProRes / 10bit HEVC 等）只有静态帧，没得播
+  return !state.staticFrame && state.playable && !v.error && v.readyState >= 1 && v.videoWidth > 0;
+}
+
+function hoverTick() {
+  if (!hoverPlaying) return;
+  const v = els.video;
+  if (!canHoverPlay()) {
+    stopHoverPlay(false);
+    return;
+  }
+  // 播到选区末尾就绕回片段开头，三秒的片段循环起来才像实况照片
+  if (v.currentTime >= state.start + state.length - 0.02) {
+    v.currentTime = state.start;
+  }
+  hoverRaf = requestAnimationFrame(hoverTick);
+}
+
+function startHoverPlay() {
+  if (hoverPlaying || state.busy || !hoverCapable.matches || !canHoverPlay()) return;
+  hoverPlaying = true;
+  const v = els.video;
+  v.currentTime = stillTime();
+  // 视频是 muted 的，不需要用户手势就能播；真被策略拦下就当没这功能，别弹错误
+  void v.play().catch(() => stopHoverPlay(false));
+  hoverRaf = requestAnimationFrame(hoverTick);
+}
+
+function stopHoverPlay(rewind: boolean) {
+  if (!hoverPlaying) return;
+  hoverPlaying = false;
+  if (hoverRaf) cancelAnimationFrame(hoverRaf);
+  hoverRaf = 0;
+  const v = els.video;
+  v.pause();
+  if (rewind && state.duration) {
+    v.currentTime = stillTime();
+    // 画布模式下画的是隐藏的 video，暂停后得手动补一帧，否则停在最后一帧
+    v.addEventListener('seeked', () => {
+      if (!hoverPlaying) drawPreview();
+    }, { once: true });
+  }
+}
+
+if (hoverCapable.matches) {
+  els.preview.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse') startHoverPlay();
+  });
+  els.preview.addEventListener('pointerleave', () => stopHoverPlay(true));
+  // 切到后台就别在后台偷偷播了，顺手回到静帧，免得回来时停在半截
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopHoverPlay(true);
+  });
+}
 
 /* ---------------- 帧条缩略图 ---------------- */
 
