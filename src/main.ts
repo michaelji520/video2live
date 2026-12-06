@@ -783,7 +783,10 @@ function syncUI() {
   els.shadeRight.style.left = pct(state.start + state.length);
   els.shadeRight.style.width = pct(Math.max(0, d - state.start - state.length));
 
-  els.photoMarker.style.left = pct(clamp(state.photoOffset / Math.max(state.length, 0.001), 0, 1) * state.length + state.start);
+  // 封面线的定位基准是 .strip-selection（宽度 = 选区），不是整条帧条，
+  // 所以这里必须用「选区内的百分比」，用整段时长的百分比会被再压一次
+  const offsetPct = (clamp(state.photoOffset, 0, state.length) / Math.max(state.length, 0.001)) * 100;
+  els.photoMarker.style.left = `${offsetPct}%`;
   els.clipLabel.textContent = `${state.start.toFixed(1)}s – ${(state.start + state.length).toFixed(1)}s`;
 
   els.shapeChips.querySelectorAll<HTMLElement>('.chip').forEach((c) => {
