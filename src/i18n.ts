@@ -26,6 +26,8 @@ const zh = {
   changeVideo: '换一个视频',
   stripAria: '片段选择',
   videoMeta: '{w}×{h} · {dur}',
+  soundEnable: '开启声音',
+  soundMute: '关闭声音',
 
   sectionClip: '片段',
   clipHintMax: '最长 5 秒',
@@ -140,6 +142,8 @@ const en: Dict = {
   changeVideo: 'Choose another',
   stripAria: 'Clip selection',
   videoMeta: '{w}×{h} · {dur}',
+  soundEnable: 'Turn sound on',
+  soundMute: 'Mute preview',
 
   sectionClip: 'Clip',
   clipHintMax: 'Up to 5s',

@@ -328,6 +328,59 @@ main {
   border-radius: 999px;
 }
 
+/* 悬停播放时的声音开关：默认带声，被自动播放策略拦下后退到静音并露出这个按钮 */
+.preview-sound {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px 4px 8px;
+  border: 0;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+}
+
+.preview-sound[hidden] {
+  display: none;
+}
+
+.preview-sound:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.sound-ico {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sound-ico .ico-body {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* 静音时只留喇叭本体，有声时才画声波 */
+.sound-ico .ico-wave {
+  opacity: 0;
+}
+
+.preview-sound.on .ico-wave {
+  opacity: 1;
+}
+
 .stage-body {
   display: flex;
   flex-direction: column;

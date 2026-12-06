@@ -36,6 +36,8 @@ const els = {
   photoMarker: $('photoMarker'),
   preview: $('preview'),
   previewCanvas: $<HTMLCanvasElement>('previewCanvas'),
+  soundBtn: $<HTMLButtonElement>('soundBtn'),
+  soundLabel: $('soundLabel'),
   changeBtn: $<HTMLButtonElement>('changeBtn'),
   videoMeta: $('videoMeta'),
 
@@ -385,6 +387,8 @@ const hoverCapable = window.matchMedia('(hover: hover) and (pointer: fine)');
 
 let hoverPlaying = false;
 let hoverRaf = 0;
+// 默认带声音播；被自动播放策略拦下才退到静音，并把声音开关摆出来
+let soundOn = true;
 
 /** 静帧时刻：从这一帧开始播，最接近成品实况照片的观感 */
 function stillTime() {
@@ -400,7 +404,7 @@ function canHoverPlay() {
 function hoverTick() {
   if (!hoverPlaying) return;
   const v = els.video;
-  if (!canHoverPlay()) {
+  if (state.busy || !canHoverPlay()) {
     stopHoverPlay(false);
     return;
   }
@@ -411,13 +415,39 @@ function hoverTick() {
   hoverRaf = requestAnimationFrame(hoverTick);
 }
 
+function setSoundUI() {
+  els.soundLabel.textContent = t(soundOn ? 'soundMute' : 'soundEnable');
+  els.soundBtn.classList.toggle('on', soundOn);
+  els.soundBtn.setAttribute('aria-pressed', String(soundOn));
+}
+
+function playHover(v: HTMLVideoElement) {
+  const p = v.play();
+  if (!p) return; // 老浏览器 play() 不返回 Promise
+  p.catch(() => {
+    if (!hoverPlaying) return;
+    // 带声音被自动播放策略拦下：先静音播起来，再把开关摆给用户点
+    if (!v.muted) {
+      v.muted = true;
+      soundOn = false;
+      setSoundUI();
+      playHover(v);
+      return;
+    }
+    stopHoverPlay(false);
+  });
+}
+
 function startHoverPlay() {
   if (hoverPlaying || state.busy || !hoverCapable.matches || !canHoverPlay()) return;
   hoverPlaying = true;
   const v = els.video;
   v.currentTime = stillTime();
-  // 视频是 muted 的，不需要用户手势就能播；真被策略拦下就当没这功能，别弹错误
-  void v.play().catch(() => stopHoverPlay(false));
+  v.muted = !soundOn;
+  v.volume = 0.8;
+  els.soundBtn.hidden = false;
+  setSoundUI();
+  playHover(v);
   hoverRaf = requestAnimationFrame(hoverTick);
 }
 
@@ -426,6 +456,7 @@ function stopHoverPlay(rewind: boolean) {
   hoverPlaying = false;
   if (hoverRaf) cancelAnimationFrame(hoverRaf);
   hoverRaf = 0;
+  els.soundBtn.hidden = true;
   const v = els.video;
   v.pause();
   if (rewind && state.duration) {
@@ -436,6 +467,17 @@ function stopHoverPlay(rewind: boolean) {
     }, { once: true });
   }
 }
+
+// 声音开关：点击本身就是用户手势，带声播放这次一定放行
+els.soundBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+els.soundBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundOn = !soundOn;
+  const v = els.video;
+  v.muted = !soundOn;
+  setSoundUI();
+  if (soundOn && hoverPlaying) playHover(v);
+});
 
 if (hoverCapable.matches) {
   els.preview.addEventListener('pointerenter', (e) => {
@@ -779,6 +821,7 @@ els.langBtn.addEventListener('click', () => toggleLang());
 onLangChange(() => {
   // 静态文案由 applyStatic 刷完，这里补代码里拼的那些
   els.makeBtn.textContent = state.busy ? t('makeBtnBusy') : t('makeBtn');
+  if (!els.soundBtn.hidden) setSoundUI();
   if (state.duration) {
     refreshVideoMeta();
     if (!els.stageBody.hidden) syncUI();
