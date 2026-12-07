@@ -597,15 +597,37 @@ export async function buildLivePhoto(opts: BuildOptions): Promise<BuildResult> {
   } else {
     videoSamples = chunks;
     videoSamples.sort((a, b) => a.cts - b.cts);
-    let cursor = 0;
-    for (const c of videoSamples) {
-      c.dts = cursor;
-      cursor += c.duration;
+
+    // Safari 的 chunk.duration 不可信（毫秒量级/空值），按微秒换算后每帧只剩 1 tick，
+    // 整段时长被压成 0.1 秒 —— iOS 编辑里实况帧条几乎没有长度就是这么来的。
+    // 时间戳是我们自己喂进去的微秒值，用相邻帧差值重建时长最可靠。
+    const nominal = Math.max(1, Math.round(VIDEO_TIMESCALE / Math.max(1, outFps)));
+    const deltas: number[] = [];
+    for (let i = 1; i < videoSamples.length; i++) {
+      deltas.push(videoSamples[i].cts - videoSamples[i - 1].cts);
     }
+    const sane = deltas.length > 0 && deltas.every((d) => d > 1 && d <= nominal * 4);
+    let cursor = 0;
+    videoSamples.forEach((c, i) => {
+      const dur = sane ? (deltas[i] ?? deltas[deltas.length - 1]) : nominal;
+      c.duration = Math.max(1, dur);
+      // 编码器输出没有 B 帧，显示顺序就是解码顺序，时间轴直接重排
+      c.dts = cursor;
+      c.cts = cursor;
+      cursor += c.duration;
+    });
+    dbgSafe(
+      `重编码时间轴: ${videoSamples.length} 帧 ${(cursor / VIDEO_TIMESCALE).toFixed(2)}s ` +
+        `fps=${outFps} 依据=${sane ? '时间戳' : '固定帧率'}`,
+    );
   }
 
   if (!videoSamples.length) throw new Error(t('errNoWritableFrames'));
   const totalTicks = videoSamples.reduce((a, b) => a + b.duration, 0);
+  // 少于 2 帧或时长不足 0.2 秒的成片，iOS 会显示成"不会动"的实况，宁可明确报错
+  if (videoSamples.length < 2 || totalTicks < Math.round(VIDEO_TIMESCALE * 0.2)) {
+    throw new Error(t('errTimeline'));
+  }
   if (videoEdit) videoEdit.duration = Math.max(1, totalTicks - videoEdit.mediaTime);
 
   /* ---- 音频：AAC 直接复用，不重编码 ---- */
