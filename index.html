@@ -187,6 +187,7 @@
               <button type="button" class="btn btn-ghost" id="downloadPhoto">只要照片 (HEIC)</button>
               <button type="button" class="btn btn-ghost" id="downloadMovie" data-i18n="downloadMovie">只要视频 (MOV)</button>
             </div>
+            <div class="ad-slot" id="adResult" hidden></div>
           </div>
         </aside>
       </div>
@@ -232,7 +233,24 @@
           </p>
         </details>
       </section>
+
+      <section class="affiliate" id="affiliateSection" hidden>
+        <h2 data-i18n="affTitle">顺手看看</h2>
+        <div class="aff-list" id="affiliateList"></div>
+        <p class="disclosure" data-i18n="disclosure">
+          本站部分链接是推广链接：你通过它们购买，我可能拿到佣金，不影响你支付的价格。
+        </p>
+      </section>
+
+      <div class="ad-slot" id="adFooter" hidden></div>
     </main>
+
+    <footer class="site-foot">
+      <span class="foot-brand">Live Photo Studio</span>
+      <a href="/privacy.html" data-i18n="footerPrivacy">隐私政策</a>
+      <a href="/about.html" data-i18n="footerAbout">关于</a>
+      <span class="foot-note" data-i18n="footNote">本地处理 · 不上传 · 免费</span>
+    </footer>
 
     <button type="button" class="debug-btn" id="debugBtn" aria-label="诊断信息">?</button>
     <div class="debug-panel" id="debugPanel" hidden>

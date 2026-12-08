@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>About · Live Photo Studio</title>
+    <meta name="description" content="What Live Photo Studio does and how it works." />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f6fa;
+        --ink: #0d1321;
+        --ink-2: #4a5568;
+        --ink-3: #8b95a7;
+        --line: rgba(13, 19, 33, 0.1);
+        --brand: #5850ec;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b0e16;
+          --ink: #f2f4f8;
+          --ink-2: #a8b1c2;
+          --ink-3: #6f7a8d;
+          --line: rgba(255, 255, 255, 0.12);
+          --brand: #7c74ff;
+        }
+      }
+      body {
+        margin: 0;
+        padding: 40px 20px 80px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.75 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 24px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 30px 0 8px;
+      }
+      p,
+      li {
+        color: var(--ink-2);
+      }
+      .meta {
+        color: var(--ink-3);
+        font-size: 13px;
+        margin-bottom: 26px;
+      }
+      a {
+        color: var(--brand);
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 40px 0;
+      }
+      .back {
+        display: inline-block;
+        margin-bottom: 24px;
+        font-size: 13px;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <a class="back" href="/">← Back to Live Photo Studio</a>
+      <h1>About</h1>
+      <p class="meta">Live Photo Studio · updated December 8, 2026</p>
+
+      <p>
+        Live Photo Studio turns an ordinary video into an iPhone Live Photo, entirely in your browser. Pick a clip up to
+        five seconds, choose the cover frame, optionally crop to 9:16 for a lock screen wallpaper, and download a
+        <code>.pvt.zip</code> that iOS Photos recognises as a real Live Photo.
+      </p>
+
+      <h2>Why it is free and local</h2>
+      <p>
+        The conversion runs on WebCodecs inside your browser, so there is no upload queue and no server to pay for. That
+        is also why the tool can stay free: there is nothing to host.
+      </p>
+
+      <h2>What it does under the hood</h2>
+      <ul>
+        <li>Demuxes MP4 / MOV / WebM in JavaScript, without a server round trip.</li>
+        <li>
+          When the output size matches the source, the encoded video samples are copied through untouched — no
+          re-encoding, no quality loss.
+        </li>
+        <li>
+          Builds a QuickTime container with the three tracks iOS expects: video, a <code>mebx</code> still-image-time
+          track, and audio.
+        </li>
+        <li>
+          Writes the same content identifier into the HEIC EXIF MakerNote and the movie metadata, which is what makes
+          Photos pair the two files.
+        </li>
+      </ul>
+
+      <h2>Known limits</h2>
+      <ul>
+        <li>Requires WebCodecs: Chrome / Edge 94+ or Safari 16.4+.</li>
+        <li>Clips are capped at 5 seconds, matching how iPhone captures Live Photos.</li>
+        <li>Very large files (over 600 MB) are rejected to avoid running out of memory.</li>
+      </ul>
+
+      <h2>Contact</h2>
+      <p><a href="mailto:contact@example.com">contact@example.com</a></p>
+
+      <hr />
+
+      <h1 lang="zh-CN">关于</h1>
+      <p lang="zh-CN">
+        把普通视频变成 iPhone 实况照片，全程在浏览器里完成。选一段不超过 5 秒的片段、挑封面帧、可以裁成 9:16
+        做锁屏壁纸，最后下载一个 <code>.pvt.zip</code>，iOS 的「照片」会把它当成真正的实况照片。
+      </p>
+
+      <h2 lang="zh-CN">为什么免费</h2>
+      <p lang="zh-CN">
+        转换靠浏览器自带的 WebCodecs 完成，没有上传队列，也没有服务器成本，所以可以一直免费。
+      </p>
+
+      <h2 lang="zh-CN">已知限制</h2>
+      <ul lang="zh-CN">
+        <li>需要 WebCodecs：Chrome / Edge 94+ 或 Safari 16.4+。</li>
+        <li>片段最长 5 秒，和 iPhone 拍实况照片的规格一致。</li>
+        <li>超过 600MB 的文件会被拒绝，避免内存耗尽。</li>
+      </ul>
+    </main>
+  </body>
+</html>

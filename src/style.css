@@ -970,3 +970,121 @@ input[type='range']:disabled::-webkit-slider-thumb {
   color: #cfd4e2;
   background: rgba(255, 255, 255, 0.06);
 }
+
+/* ---------- 变现位（广告 / 联盟 / 页脚） ---------- */
+
+.ad-slot {
+  margin-top: 18px;
+  min-height: 90px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+/* 只在 ?ads=demo 时出现，用来检查版式 */
+.ad-slot.is-demo {
+  display: grid;
+  place-items: center;
+  min-height: 110px;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.affiliate {
+  margin-top: 26px;
+  padding: 18px 18px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  backdrop-filter: blur(8px);
+}
+
+.affiliate h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.aff-list {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 720px) {
+  .aff-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.aff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-solid);
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.aff-card:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+}
+
+.aff-card strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.aff-card span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.aff-card em {
+  margin-top: 6px;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--brand);
+}
+
+.disclosure {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+}
+
+.site-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 26px 24px 40px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.site-foot a {
+  color: var(--ink-2);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.site-foot a:hover {
+  border-bottom-color: var(--line-strong);
+}
+
+.foot-brand {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.foot-note {
+  margin-left: auto;
+}

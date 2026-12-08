@@ -95,6 +95,11 @@ const zh = {
   errDecoderInit: '解码器初始化失败（{codec}），这个格式浏览器可能不支持',
   errNoWritableFrames: '没有可写入的画面，换一个视频试试',
   errTimeline: '生成的视频时长异常（几乎为零），换一段视频重试',
+  affTitle: '顺手看看',
+  disclosure: '本站部分链接是推广链接：你通过它们购买，我可能拿到佣金，不影响你支付的价格。',
+  footerPrivacy: '隐私政策',
+  footerAbout: '关于',
+  footNote: '本地处理 · 不上传 · 免费',
   errNoEncoder: '这个浏览器没法编码视频，换新版 Chrome / Edge / Safari 试试',
   errNoCodecConfig: '拿不到视频编码参数',
   errCancelled: '已取消',
@@ -212,6 +217,12 @@ const en: Dict = {
   errDecoderInit: 'Decoder failed to start ({codec}); this format may be unsupported',
   errNoWritableFrames: 'No frames to write — try another video',
   errTimeline: 'The generated clip has almost no duration — try another video',
+  affTitle: 'Worth a look',
+  disclosure:
+    'Some links on this page are affiliate links: if you buy through them I may earn a commission, at no extra cost to you.',
+  footerPrivacy: 'Privacy',
+  footerAbout: 'About',
+  footNote: 'Runs locally · no upload · free',
   errNoEncoder: 'This browser cannot encode video — try a newer Chrome / Edge / Safari',
   errNoCodecConfig: 'Could not obtain encoder parameters',
   errCancelled: 'Cancelled',
@@ -276,10 +287,12 @@ export function th(key: TKey): string {
   return dicts[current][key] ?? dicts.zh[key] ?? key;
 }
 
-let onSwitch: (() => void) | null = null;
+// 允许多个订阅者：main.ts 和 monetize.ts 都要跟着语言重绘，
+// 单槽实现会让后注册的把先注册的顶掉（联盟卡片就卡在旧语言上）
+const listeners: Array<() => void> = [];
 
 export function onLangChange(cb: () => void) {
-  onSwitch = cb;
+  listeners.push(cb);
 }
 
 /** 把 HTML 里带 data-i18n* 的节点刷成当前语言 */
@@ -316,7 +329,13 @@ export function setLang(lang: Lang) {
     /* 忽略 */
   }
   applyStatic();
-  onSwitch?.();
+  listeners.forEach((cb) => {
+    try {
+      cb();
+    } catch {
+      /* 单个订阅者出错不影响其他重绘 */
+    }
+  });
 }
 
 export function toggleLang() {

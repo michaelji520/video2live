@@ -3,8 +3,10 @@ import { buildLivePhoto, grabFrames, paint, setDebugHook, targetSize, type Build
 import { demux, type DemuxedFile } from './lib/mp4';
 import { buildPvtZip } from './lib/zip';
 import { initI18n, onLangChange, t, toggleLang, type TKey } from './i18n';
+import { initMonetize } from './monetize';
 
 initI18n();
+void initMonetize();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
